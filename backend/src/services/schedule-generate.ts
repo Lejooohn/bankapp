@@ -4,7 +4,7 @@
 import pool from '../db.js';
 import { broadcastTransactionsChanged } from '../routes/events.js';
 import { ownedAccountIds } from '../lib/shared.js';
-import { parseLocalDate, formatLocalDate, scheduleTxAmount, nextOccurrenceDate, occurrenceMonth } from '@bankapp/shared';
+import { parseLocalDate, formatLocalDate, scheduleTxAmount, nextOccurrenceDate, occurrenceMonth, scheduleDueInMonth } from '@bankapp/shared';
 
 // First day of the month to look at for the occurrence that follows the one dated `date`.
 export function monthAfterOccurrence(s: { day_of_month: number; skip_weekends: boolean }, date: Date): Date {
@@ -40,7 +40,6 @@ export async function generateNextMonthForAccount(
   const updateSchedules = opts.updateSchedules ?? true;
 
   const nmStart    = new Date(targetYear, targetMonth - 1, 1);
-  const nmEnd      = new Date(targetYear, targetMonth, 0);
   const nmStartStr = formatLocalDate(nmStart);
   const nmNextStr  = formatLocalDate(new Date(targetYear, targetMonth, 1));
 
@@ -51,8 +50,8 @@ export async function generateNextMonthForAccount(
 
   const dueItems: { s: any; due: Date; txAmount: number }[] = [];
   for (const s of schedules) {
-    const due = nextOccurrenceDate(s, nmStart);
-    if (!due || due < nmStart || due > nmEnd) continue;
+    const due = scheduleDueInMonth(s, nmStart);
+    if (!due) continue;
     const txAmount = scheduleTxAmount(s);
     dueItems.push({ s, due, txAmount });
   }

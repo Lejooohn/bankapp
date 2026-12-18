@@ -1,12 +1,29 @@
 # Production static server for the BankApp frontend (template: the nginx image renders
 # ${TRUSTED_PROXY_CIDR} from the environment at start-up, see NGINX_ENVSUBST_FILTER).
 # /api is proxied to the backend service; everything else is the built SPA.
+# Access log shown to the admin in the app (Profile > Access log), one JSON line per request. The user name
+# comes from a response header of the API, which is logged and never sent to the client.
+log_format bankapp escape=json '{"time":"$time_iso8601","ip":"$remote_addr","user":"$upstream_http_x_bankapp_user",'
+  '"method":"$request_method","uri":"$request_uri","protocol":"$server_protocol","status":$status,'
+  '"bytes":$body_bytes_sent,"duration":$request_time,"upstream":"$upstream_response_time",'
+  '"host":"$host","referer":"$http_referer","agent":"$http_user_agent"}';
+
+# The container's own health check is not traffic.
+map $remote_addr $loggable {
+  127.0.0.1 0;
+  default 1;
+}
+
 server {
   listen 8080;
   server_name _;
   root /usr/share/nginx/html;
   index index.html;
   server_tokens off;
+
+  access_log /var/log/nginx/access.log combined;
+  access_log /var/log/bankapp/access.log bankapp if=$loggable;
+  proxy_hide_header X-Bankapp-User;
 
   # Behind the DSM reverse proxy, DSM connects from TRUSTED_PROXY_CIDR and sends the real
   # client address in X-Forwarded-For. Only then is that address taken as the client.
@@ -15,14 +32,28 @@ server {
   real_ip_header X-Forwarded-For;
   real_ip_recursive on;
 
-  # Transaction imports (CSV) and backup restores can be large (backend accepts 50 MB).
-  client_max_body_size 60m;
+  # nginx reads the whole request body before the API can refuse it, authenticated or not, so the default
+  # stays small. Only the CSV import (backend accepts 50 MB) gets a larger limit, in its own block below.
+  client_max_body_size 1m;
 
   # Hashed build assets can be cached forever; index.html must always be revalidated.
   location /assets/ {
     include /etc/nginx/snippets/security-headers.conf;
     add_header Cache-Control "public, immutable";
     try_files $uri =404;
+  }
+
+  # CSV import: the one route with a large body (the API checks the session before it reads it).
+  # Same proxy settings as /api/ below; a regex match wins over the /api/ prefix.
+  location ~ ^/api/accounts/[^/]+/import$ {
+    client_max_body_size 60m;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $backend_upstream http://backend:3000;
+    proxy_pass $backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
   }
 
   location /api/ {

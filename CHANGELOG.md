@@ -5,6 +5,80 @@ and the version follows [SemVer](https://semver.org/) (see `docs/versioning.md`)
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
+### Added
+- Statement import: OFX files (versions 1 and 2) and any bank CSV, besides BankPerfect exports. The columns of a CSV are proposed, confirmed once and kept with the account. An OFX file with several accounts asks which one to import, and a file from another bank account than last time is flagged (migration adds `accounts.import_settings`).
+- CSV import: a line with the amount of an operation still to be reconciled, up to 4 days apart, confirms that operation (scheduled or typed by hand) instead of adding a second one.
+- CSV import: the categorization rules are applied to the imported lines, and the category is shown in the preview.
+- CSV import: the last 10 imports are listed and can be undone. Added operations go to the trash, confirmed ones wait again (migration adds `matched_ids`, `reconciled_ids` and `undone_at` to `imports`).
+- CSV import: a preview before anything is written, with duplicate detection. Lines already in the account are left out, so the same file or overlapping statements no longer create operations twice; two identical purchases on the same day are both kept. Lines that look like an existing operation under another name, or that are in the trash, are listed apart and can be ticked. An imported operation is still recognized after being renamed (migration adds the `imports` table, `transactions.import_id` and `transactions.import_fingerprint`).
+- Access log (Profile > Access log, admin only): one line per request received by the web server, HAProxy style (time, client address, user, status, size, duration, request, browser), with a text filter and an "errors only" switch. Kept in two files of 10 MB at most, outside the database. The deployment adds an `access_logs` volume shared by the web server and the API.
+- Category picker (new and edited operations, filters, schedules): colored chips instead of a long list, the most used
+  categories first, keyboard navigation, and a category can be created on the spot by typing its name.
+- New and edited operations suggest the category already used for the same payee.
+- Category colors are stored with the category (migration adds `categories.color`) and picked from a palette in the
+  category dialog, so a category looks the same on every device.
+- Every category has an icon (picked in the category dialog, guessed from the name until then). Lists show the icon in
+  the category color with the name in plain text, so categories are told apart by shape, not by color alone
+  (migration adds `categories.icon`).
+
+### Changed
+- Operations: the counter says what it counts ("6 577 operations", or "146 results of 6 577" while a search or a filter is on, using the server's total instead of the loaded rows). The search field is narrower. A search or filter with no match now shows "No results" instead of the whole list.
+- Language picker in the sidebar: two buttons, "Français" and "English", each named in its own language, instead of an "FR / EN" switch.
+- Operations filters reworked: no more checkbox to tick before a filter works (it applies once it holds a value), the duplicate text field is gone (the search bar is the only one), amount is one control (more than, less than, ≥, ≤, =, or range), quick periods (this month, last month, last 3 months, this year), reconciliation as a three-way switch shared with the "To reconcile" button, and the filters in force show as removable chips under the toolbar, even with the panel closed, with a "Clear filters" button next to them. The open panel has a faint tinted background so it reads apart from the operations.
+- Scheduler table uses the same type as the operations list: 14 px text, monospace dates and amounts (amount weight 500, n/N count and remaining balance in monospace), and the projection balance weight matches.
+- Forecast balance: the figures are now computed by the server with the same rule as the generation of scheduled
+  operations. An occurrence already inserted as an operation is counted once (it was counted twice during the
+  last two days of a month), paused or finished schedules are left out, and a transfer schedule of another account
+  that credits this one is counted. Everyday spending that no schedule covers is estimated from the last 3 full
+  months (switch "Include everyday spending", off by default), so the curve is no longer far too optimistic. New: a
+  "Net" column and the lowest forecast balance with its month. The chart follows theme and language changes, and the
+  page refreshes when operations change. The unused forecast dialog is removed.
+- Statistics: an "Excluding transfers" switch (on by default) leaves transfers between your own accounts out of
+  the monthly chart and the category rankings. Uncategorized spending appears as its own "No category" row.
+  The average per month is now taken over the calendar months of the period instead of only the months where the
+  category appears, and the 12 months start on the first day of a month, so the first bar is no longer partial.
+  The year list of the month picker follows the current year. The category panel opens on the latest month with
+  spending when the current month has none yet.
+- Operations list: the number of operations of each month is easier to read. It sits after the month name behind a
+  thin rule, with the figure in the accent color and its label ("operations") in muted text, instead of a small
+  grey figure.
+- Category colors no longer depend on the browser: existing categories get a distinct color in creation order, a
+  renamed category keeps its color. The old per-browser assignment is gone.
+- Operations page: the "À pointer" button has the same amber background as the operations to reconcile. It now toggles the
+  "To reconcile" state of the reconciliation filter, so the search runs on the server and covers every operation, not
+  only the loaded ones.
+
+### Removed
+- API: `POST /api/accounts/:id/schedules/generate-month`. No screen used it, and it created the same operations again at every call. The "generate next month" button uses `generate-next-month`, which is unchanged.
+
+### Security
+- Statement import: the limits (100,000 rows, 20,000 characters and 200 columns per line, 100 accounts per OFX file) are checked before the file is split in memory, so one large file can no longer exhaust the server.
+- Login rate limiting: all addresses of an IPv6 /64 share one failure budget (an attacker could start a fresh one with every address), and only failed sign-ins count, so signing in successfully no longer locks a shared address out after five logins. The limit is reserved before the password is checked, so a burst of parallel guesses can no longer get past it.
+- Deployment: the guide and `.env.example` now tell to pin `TRUSTED_PROXY_CIDR` to the single address of the reverse proxy (for example `172.18.0.1/32`). The default `172.16.0.0/12` trusts every Docker network of the host, so another container could forge `X-Forwarded-For` and pick its own rate-limit bucket.
+- CSV import: a row with an invalid amount (`abc`, `Infinity`) or a date that does not exist (`31/02/2026`) now refuses the whole import with the offending line numbers, instead of storing a `NaN` amount that turned every total of the account into `NaN`. Imports are limited to 100,000 rows.
+- Web server: request bodies are limited to 1 MB on every route except the CSV import (60 MB). Before, the 60 MB limit applied to all of `/api/` and nginx read such a body before the API could refuse it, even without a session.
+- Admin bootstrap: the first account created on an empty instance is now the admin, and the startup migration no longer promotes a user by name. A database that has users but no admin gets its oldest account promoted. Before, on a new instance, whoever registered first under another name locked everyone out with no admin at all.
+- Registration: the user count, the admin check and the insert now run in one transaction under a lock, so two simultaneous registrations on an empty instance can no longer both become admin. Anonymous or non-admin callers are refused before any password is hashed or any lock is taken.
+- Budgets: a budget can only point at a category of its own account (the category id came from the client unchecked), and the budget update only writes known columns.
+- Backups and restores: `pg_dump` and `psql` get the database connection from `PG*` environment variables instead of a URL argument, so the database password no longer shows in the process list of the container.
+- API: every response carries `Cache-Control: no-store`, so account data and backups are never kept by a browser cache or a proxy.
+- Expired sessions, second-factor challenges and trusted devices are now deleted every hour (and at start-up). They were refused when presented but never removed, so the tables only grew.
+- Input validation: account rename and reorder, bulk delete / restore / categorize, delete-range and the export filters are validated with Zod. A malformed value is now a 400 with no write instead of a database error.
+
+### Fixed
+- Editing a card refund or another positive operation no longer turns it into an expense: the sign only changes when the type is changed.
+- Backups: restoring an account snapshot failed ("Erreur interne", nothing changed) when the account held more than about 3,800 operations. The operations are now restored in batches.
+- CSV import: amounts with a thousands separator are read correctly (`1 234,56` was stored as 1 and `1.234,56` as 1.23). An amount that can be read two ways (`1.234`) is refused.
+- CSV import: the sign written in the file is used, so a card refund or interest is no longer stored as an expense. In a file without signs the type still decides, and an unknown type is refused instead of becoming an expense.
+- CSV import: lines skipped because they have no date or no amount are now reported, and a file with other columns gets a clear message instead of an internal error. The README describes the columns really expected.
+- Category icons: categories named after going out, bars or drinks showed an empty space instead of the wine glass icon.
+- Date fields: the month placeholder was cut off ("mm" looked truncated).
+- Statistics: the month picker no longer shifts by one day (it included the last day of the previous month and
+  dropped the last day of the chosen one). The balance history now counts the whole first month.
+- Date fields: clicking the month or the year keeps the cursor there instead of jumping to the day.
+
 ## [1.2.0] - 2026-11-25
 
 ### Upgrade notes

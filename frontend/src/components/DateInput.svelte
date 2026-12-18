@@ -88,8 +88,16 @@
     }
   }
 
-  function handlePartFocus(e) {
+  // On focus (keyboard) and on click: the mouseup that follows a focus would otherwise drop the
+  // selection, and a full part (maxlength) then refuses any typing.
+  function selectPart(e) {
     e.currentTarget.select();
+  }
+
+  // A click on the frame or a separator starts at the day; a click on a part or on the calendar
+  // button stays where it is.
+  function handleGroupClick(e) {
+    if (!e.target.closest('input, button')) dayEl.focus();
   }
 
   function handleGroupBlur() {
@@ -124,7 +132,7 @@
   }
 </script>
 
-<div class="dateinput {klass}" {id} role="presentation" onclick={() => dayEl.focus()} {...rest}>
+<div class="dateinput {klass}" {id} role="presentation" onclick={handleGroupClick} {...rest}>
   <input
     bind:this={dayEl}
     class="part"
@@ -135,7 +143,8 @@
     value={day}
     oninput={(e) => handlePartInput(e, 'day')}
     onkeydown={(e) => handleKeydown(e, 'day')}
-    onfocus={handlePartFocus}
+    onfocus={selectPart}
+    onclick={selectPart}
     onblur={handleGroupBlur}
   />
   <span class="sep">/</span>
@@ -149,7 +158,8 @@
     value={month}
     oninput={(e) => handlePartInput(e, 'month')}
     onkeydown={(e) => handleKeydown(e, 'month')}
-    onfocus={handlePartFocus}
+    onfocus={selectPart}
+    onclick={selectPart}
     onblur={handleGroupBlur}
   />
   <span class="sep">/</span>
@@ -163,7 +173,8 @@
     value={year}
     oninput={(e) => handlePartInput(e, 'year')}
     onkeydown={(e) => handleKeydown(e, 'year')}
-    onfocus={handlePartFocus}
+    onfocus={selectPart}
+    onclick={selectPart}
     onblur={handleGroupBlur}
   />
   <button type="button" class="calendar-btn" onclick={openCalendar} title={$t('Ouvrir le calendrier')}>
@@ -204,7 +215,7 @@
     border: none; outline: none; background: transparent;
     color: var(--text-1); font-size: 13.5px; font-family: inherit;
     padding: 0; text-align: center;
-    width: 1.6em;
+    width: 2.2em;
   }
   .part.year { width: 3em; }
   .sep { color: var(--text-3); }

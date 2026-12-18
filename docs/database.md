@@ -19,6 +19,7 @@ in an immutable function for indexes).
 | `categorization_rules` | Tier and detail patterns that assign categories; `active` switches a rule off, `deleted_at` hides it | `account_id`, `user_id` |
 | `schedules` | Recurring operations and their next occurrence | `account_id`, `user_id` |
 | `budgets` | Monthly budgets per category | `account_id`, `user_id` |
+| `imports` | Confirmed CSV imports: file name, number of operations imported and left out, operations it confirmed (`matched_ids`, `reconciled_ids`), `undone_at` | `account_id`, `user_id` |
 | `backups` | Legacy. Nothing writes it any more; the admin route only deletes rows from it. The backup inventory is read from the files in `BACKUP_DIR` | — |
 | `settings` | Legacy single row. Not used by the application since the user-based login; kept, not dropped | — |
 | `user_totp` | Second factor per user: encrypted secret, enabled flag, last accepted TOTP step (anti-replay) | `user_id` |
@@ -33,6 +34,16 @@ Every table that holds a user's financial data carries `user_id`, and the routes
 - Transactions: `(account_id, deleted_at, date DESC)` for paging, `date`, `category`, `schedule_id`, `user_id`,
   and a trigram index on `tiers` for search.
 - Owners: `user_id` on accounts, categories, rules, schedules, budgets, sessions and trusted devices.
+
+## Imported operations
+
+`accounts.import_settings` keeps how the last statement was read: the columns chosen for its CSV, and a hash of the bank
+account number found in its OFX file (never the number itself).
+
+`transactions.import_fingerprint` is the SHA-256 of the line as the file gave it (date, amount, payee, details). It is
+how a line is recognized in a later import, even when the operation has changed since. It starts with `ofx:` or `cXX:`
+for an OFX or a mapped CSV file: operations from another source are compared on their date, amount and payee instead. `transactions.import_id` is the
+import it came from; it has no foreign key on purpose, so a restore never fails on a missing import.
 
 ## Operational notes
 

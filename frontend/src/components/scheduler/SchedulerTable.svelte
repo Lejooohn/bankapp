@@ -1,6 +1,6 @@
 <script lang="ts">
   import { lang, t } from '../../lib/i18n.ts';
-  import { catStyle } from '../../utils/categoryColor.js';
+  import CategoryChip from '../CategoryChip.svelte';
   import { CREDIT_TYPES, fmtAmount, parseLocalDate, remainingAmount, remainingOccurrences } from './schedule-utils.ts';
 
   let { schedules, sortColumn, sortDir, freqLabels, locale, onsort, ontoggle, ongenerate, onedit, ondelete }: {
@@ -88,7 +88,7 @@
           <span class="sched-freq-badge">{freqLabels[s.frequency]}</span>
         </td>
         <td class="sched-cell-cat">
-          {#if s.category}<span class="sched-cat-badge" style={catStyle(s.category)}>{s.category}</span>{/if}
+          {#if s.category}<CategoryChip name={s.category} />{/if}
         </td>
         <td class="sched-cell-day">
           <span class="sched-line">{$t('le')} {s.day_of_month} {$t('du mois')}</span>
@@ -168,7 +168,7 @@
   .sort-arrow { display: inline-block; margin-left: 4px; font-size: 9px; }
   .sched-table tbody tr { border-bottom: 1px solid var(--border); }
   .sched-table tbody tr:hover { background: rgba(148, 163, 184, 0.04); }
-  .sched-table td { padding: 12px 8px; font-size: 13px; color: var(--text-2); vertical-align: middle; }
+  .sched-table td { padding: 12px 8px; font-size: 14px; line-height: 20px; color: var(--text-2); vertical-align: middle; }
 
   /* Column widths adapt to content */
   .sched-cell-status { white-space: nowrap; border-right: 1px solid var(--border); text-align: center; }
@@ -214,8 +214,8 @@
   .sched-table td.sched-cell-amount { text-align: center; }
   .sched-table td.sched-cell-cat { text-align: center; }
   .sched-table td.sched-cell-day { text-align: center; }
-  .sched-table td.sched-cell-next { text-align: center; color: var(--text-1); }
-  .sched-table td.sched-cell-occurrences { text-align: center; }
+  .sched-table td.sched-cell-next { text-align: center; font-family: var(--font-mono); font-size: 13px; color: var(--text-2); }
+  .sched-table td.sched-cell-occurrences { text-align: center; font-family: var(--font-mono); font-size: 13px; }
   .sched-cell-amount { font-family: var(--font-mono); }
   .sched-cell-actions { width: 60px; text-align: center; padding: 12px 4px; white-space: nowrap; }
 
@@ -296,11 +296,9 @@
     background: var(--cobalt-light); border: 1px solid var(--cobalt-border);
     border-radius: 12px; color: var(--cobalt); font-weight: 500; font-family: var(--font-ui);
   }
-  .sched-amount.sched-debit { color: var(--debit); font-weight: 700; font-size: 14px; }
-  .sched-amount.sched-credit { color: var(--credit); font-weight: 700; font-size: 14px; }
   .sched-remaining {
     display: block; margin-top: 3px;
-    font-size: 11px; font-weight: 500; color: var(--text-2);
+    font-family: var(--font-mono); font-size: 12px; font-weight: 400; color: var(--text-3);
   }
   .sched-remaining.off { opacity: 0.55; }
   .sched-last-badge {
@@ -311,7 +309,8 @@
     cursor: default;
   }
 
-  .sched-amount { font-family: var(--font-mono); font-size: 13.5px; font-weight: 600; }
+  /* Same as an operation amount (.tx-amount) */
+  .sched-amount { font-family: var(--font-mono); font-size: 14px; font-weight: 500; }
   .sched-debit  { color: var(--debit); }
   .sched-credit { color: var(--credit); }
 </style>

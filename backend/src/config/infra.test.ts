@@ -91,9 +91,11 @@ describe('frontend/deploy/default.conf.template', () => {
 
   it('includes the security headers in every location, since add_header is not inherited', () => {
     const locations = conf.match(/location [^{]+\{[\s\S]*?\n  \}/g) ?? [];
-    expect(locations.length).toBe(3);
+    // /assets/, the SPA fallback, the CSV import route and /api/.
+    expect(locations.length).toBe(4);
     const withHeaders = locations.filter(loc => loc.includes('include /etc/nginx/snippets/security-headers.conf;'));
-    // /api/ is proxied: the backend already sends these headers, so only the SPA locations repeat them.
+    // /api/ and the import route are proxied: the backend already sends these headers, so only the SPA
+    // locations repeat them.
     expect(withHeaders.length).toBe(2);
     expect(locations.find(loc => loc.startsWith('location /api/'))).not.toContain('security-headers.conf');
   });
@@ -115,6 +117,22 @@ describe('frontend/deploy/default.conf.template', () => {
 
   it('allows the CSV import body size (50 MB JSON)', () => {
     expect(conf).toContain('client_max_body_size 60m;');
+  });
+
+  // Audit point 4: nginx buffers a request body before the API can refuse it, so a 60 MB limit on all of
+  // /api/ let an unauthenticated client make the server swallow 60 MB per request.
+  it('limits request bodies to 1 MB by default and allows 60 MB only on the CSV import route', () => {
+    expect(conf).toMatch(/server \{[^]*?\n  client_max_body_size 1m;/);
+    expect(conf.match(/client_max_body_size 60m;/g)).toHaveLength(1);
+    const big = conf.match(/location ([^{]+)\{[^}]*client_max_body_size 60m;[^}]*\}/);
+    expect(big![1].trim()).toBe('~ ^/api/accounts/[^/]+/import$');
+  });
+
+  it('proxies the import route the same way as the rest of /api/', () => {
+    const block = conf.match(/location ~ \^\/api\/accounts\/\[\^\/\]\+\/import\$ \{[^}]*\}/);
+    expect(block).not.toBeNull();
+    expect(block![0]).toContain('proxy_set_header X-Forwarded-For $remote_addr;');
+    expect(block![0]).toContain('proxy_pass $backend_upstream;');
   });
 });
 
@@ -138,5 +156,23 @@ describe('database schema (additive migration)', () => {
       expect(db).toContain(`CREATE TABLE IF NOT EXISTS ${table}`);
     }
     expect(db).not.toContain('user_known_ips');
+  });
+});
+
+// Audit point 2: the web container trusts X-Forwarded-For only from the proxy's address. The default
+// range (172.16.0.0/12) covers every Docker bridge of the host, so another container could forge the
+// header. A deployment must pin the single address the reverse proxy connects from.
+describe('trusted proxy range', () => {
+  const envExample = read(`${ROOT}.env.example`);
+  const deployment = read(`${ROOT}docs/DEPLOYMENT.md`);
+
+  it('.env.example documents pinning TRUSTED_PROXY_CIDR to one address, and how to find it', () => {
+    expect(envExample).toMatch(/^# ?TRUSTED_PROXY_CIDR=\d+\.\d+\.\d+\.\d+\/32$/m);
+    expect(envExample).toContain('docker network inspect');
+  });
+
+  it('the deployment guide tells to pin it to a single address and warns about the default', () => {
+    expect(deployment).toMatch(/TRUSTED_PROXY_CIDR[^\n]*\/32/);
+    expect(deployment).toMatch(/every Docker (bridge|network)/i);
   });
 });

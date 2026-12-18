@@ -196,3 +196,32 @@ describe('POST /api/accounts/:id/schedules', () => {
     expect(await createdNextDate({ frequency: 'QUARTERLY', start_date: '2026-01-15', end_date: '2026-12-31' })).toBeNull();
   });
 });
+
+describe('POST /api/accounts/:id/schedules/generate-next-month', () => {
+  const generate = () => withServer(app, async (base) => {
+    const res = await jsonRequest(base, `/api/accounts/acc-1/schedules/generate-next-month`, { method: 'POST', headers: AUTH });
+    return { status: res.status, body: await res.json() as any };
+  });
+  const inserts = () => fakeDb.calls.filter(c => c.sql.includes('INSERT INTO transactions'));
+
+  it('looks for an existing occurrence in the whole month, and adds nothing when there is one', async () => {
+    fakeDb.setHandler((sql, params) => {
+      if (sql.includes('SELECT id FROM accounts WHERE id')) return { rows: [{ id: 'acc-1' }] };
+      if (sql.includes('FROM schedules')) return { rows: [{ ...SCHEDULE }] };
+      // The occurrence is on December 14: found only when the searched range reaches it.
+      if (sql.includes('SELECT schedule_id FROM transactions')) {
+        return { rows: params[1] <= '2026-12-14' && params[2] > '2026-12-14' ? [{ schedule_id: 's-1' }] : [] };
+      }
+      return undefined;
+    });
+    expect((await generate()).body).toEqual({ created: 0, skipped: 1 });
+    expect(inserts()).toHaveLength(0);
+  });
+
+  it('creates the missing occurrence, from active schedules only', async () => {
+    serve(SCHEDULE);
+    expect((await generate()).body).toEqual({ created: 1, skipped: 0 });
+    expect(inserts()).toHaveLength(1);
+    expect(fakeDb.calls.find(c => c.sql.includes('SELECT * FROM schedules'))!.sql).toContain('is_active = true');
+  });
+});

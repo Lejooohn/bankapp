@@ -1,6 +1,6 @@
 <script lang="ts">
   import { lang, t } from '../../lib/i18n.ts';
-  import { catDotStyle } from '../../utils/categoryColor.js';
+  import CategoryChip from '../CategoryChip.svelte';
   import { modeColor, modeIcon } from '../../utils/modeIcon.js';
   import Icon from '../Icon.svelte';
   import { fmtDate, fmtAmount, fmtMonthYear, getMonthKey, occurrenceLabel, sameMonthYear } from './tx-format.ts';
@@ -63,7 +63,7 @@
 
 <div class="tx-scroll" {onscroll}>
   {#if displayed.length === 0}
-    <div class="state-empty">{isSearching ? $t('Recherche…') : $t('Aucune opération')}</div>
+    <div class="state-empty">{isSearching ? $t('Recherche…') : isSearchActive ? $t('Aucun résultat') : $t('Aucune opération')}</div>
   {:else}
     <table class="tx-table">
       <thead>
@@ -83,6 +83,7 @@
       <tbody>
         {#each displayed as tx, i (tx.id)}
           {#if i === 0 || !sameMonthYear(tx.date, displayed[i-1].date)}
+            {@const n = monthCounts.get(getMonthKey(tx.date)) ?? 0}
             <tr class="month-sep-row {i === 0 ? 'month-sep-first' : ''}">
               <td colspan="8" class="month-sep-container">
                 <div class="month-sep-inner">
@@ -96,7 +97,7 @@
                     <span class="month-sep-chevron" class:collapsed={collapsedMonths.has(getMonthKey(tx.date))}><Icon name="chevron-down" /></span>
                   </button>
                   <span class="month-sep-label">{fmtMonthYear(tx.date, locale)}</span>
-                  <span class="month-sep-count" title="{monthCounts.get(getMonthKey(tx.date)) ?? 0} {$t('opération(s)')}">{monthCounts.get(getMonthKey(tx.date)) ?? 0}</span>
+                  <span class="month-sep-count" title="{n} {$t('opération(s)')}"><strong>{n}</strong> {n === 1 ? $t('opération') : $t('opérations')}</span>
                   <button
                     class="btn-icon danger month-sep-delete-btn"
                     title={$t('Supprimer toutes les opérations de ce mois')}
@@ -135,7 +136,7 @@
               </div>
             </td>
             <td>
-              {#if tx.category}<span class="tx-cat" style={catDotStyle(tx.category)}>{tx.category}</span>{/if}
+              {#if tx.category}<span class="tx-cat"><CategoryChip name={tx.category} /></span>{/if}
             </td>
             <td class="r">
               <span class="tx-amount {parseFloat(tx.amount) >= 0 ? 'pos' : 'neg'}">{fmtAmount(tx.amount, locale)}</span>
@@ -211,21 +212,8 @@
   }
   .mode-badge :global(svg *) { vector-effect: non-scaling-stroke; }
 
-  /* Category: a chip in its own color, the same one as its dot in Statistics */
-  .tx-cat {
-    display: inline-block;
-    max-width: 100%;
-    padding: 0 8px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--dot) 15%, transparent);
-    font-size: 13px;
-    line-height: 24px;
-    color: color-mix(in oklab, var(--dot) var(--label-mix), var(--text-1));
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: middle;
-  }
+  /* Category: the icon carries the color, the name stays plain text */
+  .tx-cat { display: block; max-width: 100%; overflow: hidden; }
 
   /* The date follows the state: full strength while pending, secondary once ticked */
   .tx-row .tx-date { color: var(--text-2); }
@@ -313,10 +301,30 @@
     font-weight: 500;
     color: var(--text-1);
   }
+  /* Plain text after the month, no box. Set apart from the month name by size, weight and color:
+     the figure takes the accent, its label stays muted and small. */
   .month-sep-count {
-    font-family: var(--font-mono);
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
     font-size: 12px;
+    font-weight: 400;
     color: var(--text-3);
+  }
+  /* Thin vertical rule between the month name and its count */
+  .month-sep-count {
+    align-self: center;
+    align-items: center;
+    margin-left: 6px;
+    padding-left: 14px;
+    border-left: 1px solid var(--border-strong, var(--border));
+    height: 18px;
+  }
+  .month-sep-count strong {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--cobalt);
   }
   .month-sep-delete-btn { margin-left: auto; }
 

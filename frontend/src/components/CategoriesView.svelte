@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   
   import { lang, t } from '../lib/i18n.ts';
-  import { catDotStyle } from '../utils/categoryColor.js';
+  import { catDotStyle, categoryIcon, freshCategoryColor, rememberCategoryLook } from '../utils/categoryColor.svelte.js';
   import ConfirmModal from './ConfirmModal.svelte';
   import Icon from './Icon.svelte';
   import CategoryModal from './CategoryModal.svelte';
@@ -29,11 +29,26 @@
     loading = true;
     try {
       categories = await api.get(`/api/accounts/${account.id}/categories/stats`);
+      adoptColors(categories);
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur lors du chargement des catégories');
     }
     loading = false;
+  }
+
+  // Categories that only exist on operations have no stored colour yet: give each one now,
+  // the least used of the palette, so the colour stays the same from here on.
+  async function adoptColors(list) {
+    const coloured = list.filter(c => c.color).map(c => c.name);
+    for (const cat of list.filter(c => !c.color)) {
+      const color = freshCategoryColor(coloured);
+      try {
+        await api.patch(`/api/accounts/${account.id}/categories/${encodeURIComponent(cat.name)}`, { color });
+        rememberCategoryLook(cat.name, { color });
+        coloured.push(cat.name);
+      } catch (e) { console.error(e); return; }
+    }
   }
 
   function openForm(categoryName = null) {
@@ -105,7 +120,7 @@
   <ul class="cat-grid">
     {#each sorted as cat (cat.name)}
       <li class="cat-card" style={catDotStyle(cat.name)}>
-        <span class="cat-mark"><Icon name="tag" size={18} /></span>
+        <span class="cat-mark"><Icon name={categoryIcon(cat.name)} size={18} /></span>
         <div class="cat-body">
           <span class="cat-title" title={cat.name}>{cat.name}</span>
           <span class="cat-count">
@@ -151,6 +166,7 @@
   <CategoryModal
     {account}
     {editingCategory}
+    existingNames={categories.map(c => c.name)}
     on:created={() => { closeForm(); load(); }}
     on:updated={() => { closeForm(); load(); }}
     on:close={closeForm}

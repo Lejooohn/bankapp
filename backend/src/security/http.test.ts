@@ -37,6 +37,20 @@ describe('API response headers', () => {
   });
 });
 
+describe('API responses are not cached (audit point 12)', () => {
+  it('marks financial JSON, errors and downloads Cache-Control: no-store', async () => {
+    fakeDb.setHandler((sql) => (sql.includes('FROM accounts WHERE user_id') ? { rows: [{ id: 'acc-1', name: 'Courant' }] } : undefined));
+    await withServer(app, async (base) => {
+      const ok = await jsonRequest(base, '/api/accounts', { headers: AUTH });
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('cache-control')).toBe('no-store');
+      const unauthorised = await jsonRequest(base, '/api/accounts');
+      expect(unauthorised.status).toBe(401);
+      expect(unauthorised.headers.get('cache-control')).toBe('no-store');
+    });
+  });
+});
+
 describe('removed endpoints', () => {
   it('no longer exposes the legacy settings change-password route', async () => {
     await withServer(app, async (base) => {
@@ -257,6 +271,117 @@ describe('request body limits', () => {
         method: 'POST', headers: AUTH, body: { name: 'x'.repeat(2_000_000) },
       });
       expect(res.status).toBe(413);
+    });
+  });
+});
+
+describe('registration role (audit point 7)', () => {
+  it('makes the first account of an empty instance the admin, and every later one a plain user', async () => {
+    fakeDb.setHandler((sql) => {
+      if (sql.includes('FROM users WHERE id')) return undefined;
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: 0 }] };
+      if (sql.includes('INSERT INTO users')) return { rows: [{ id: 'new-1', username: 'owner', email: null }] };
+      return undefined;
+    });
+    await withServer(app, async (base) => {
+      const res = await jsonRequest(base, '/api/auth/register', {
+        method: 'POST', body: { username: 'owner', password: 'Correct-Password-123' },
+      });
+      expect(res.status).toBe(200);
+    });
+    const insert = fakeDb.calls.find(c => c.sql.includes('INSERT INTO users'))!;
+    expect(insert.sql).toMatch(/NOT EXISTS \(SELECT 1 FROM users\)[\s\S]*'admin'[\s\S]*'user'/);
+  });
+});
+
+describe('registration is serialised (first account race)', () => {
+  const ordered = () => {
+    const sqls = fakeDb.calls.map(c => c.sql);
+    const at = (needle: string) => sqls.findIndex(q => q.includes(needle));
+    return { begin: sqls.indexOf('BEGIN'), lock: at('pg_advisory_xact_lock'), count: sqls.map(q => q.includes('COUNT(*)')).lastIndexOf(true), insert: at('INSERT INTO users'), commit: sqls.indexOf('COMMIT') };
+  };
+
+  it('takes a lock, then counts the users, then inserts, all inside one transaction', async () => {
+    fakeDb.setHandler((sql) => {
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: 0 }] };
+      if (sql.includes('INSERT INTO users')) return { rows: [{ id: 'new-1', username: 'owner', email: null }] };
+      return undefined;
+    });
+    await withServer(app, async (base) => {
+      const res = await jsonRequest(base, '/api/auth/register', { method: 'POST', body: { username: 'owner', password: 'Correct-Password-123' } });
+      expect(res.status).toBe(200);
+    });
+    const o = ordered();
+    expect(o.begin).toBeGreaterThanOrEqual(0);
+    expect(o.lock).toBeGreaterThan(o.begin);
+    expect(o.count).toBeGreaterThan(o.lock);
+    expect(o.insert).toBeGreaterThan(o.count);
+    expect(o.commit).toBeGreaterThan(o.insert);
+  });
+
+  it('a registration that finds a user once the lock is held needs an admin session, and writes nothing', async () => {
+    // The cheap check sees an empty instance; another registration lands before this one gets the lock.
+    let counts = 0;
+    fakeDb.setHandler((sql) => {
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: counts++ === 0 ? 0 : 1 }] };
+      if (sql.includes('FROM sessions')) return { rows: [] };
+      return undefined;
+    });
+    await withServer(app, async (base) => {
+      const res = await jsonRequest(base, '/api/auth/register', { method: 'POST', body: { username: 'second', password: 'Correct-Password-123' } });
+      expect(res.status).toBe(401);
+    });
+    expect(fakeDb.calls.some(c => c.sql.includes('INSERT INTO users'))).toBe(false);
+    expect(fakeDb.calls.map(c => c.sql)).toContain('ROLLBACK');
+  });
+});
+
+describe('registration refuses unauthorised callers before doing expensive work', () => {
+  it('answers 401 without hashing a password, taking a connection or a lock', async () => {
+    const hash = vi.spyOn(bcrypt, 'hash');
+    fakeDb.setHandler((sql) => {
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: 1 }] };
+      if (sql.includes('FROM sessions')) return { rows: [] };
+      return undefined;
+    });
+    try {
+      await withServer(app, async (base) => {
+        const res = await jsonRequest(base, '/api/auth/register', { method: 'POST', body: { username: 'intruder', password: 'Correct-Password-123' } });
+        expect(res.status).toBe(401);
+      });
+      expect(hash).not.toHaveBeenCalled();
+      expect(fakeDb.pool.connect).not.toHaveBeenCalled();
+      expect(fakeDb.calls.some(c => c.sql.includes('pg_advisory_xact_lock'))).toBe(false);
+    } finally {
+      hash.mockRestore();
+    }
+  });
+
+  it('answers 403 to a signed-in non-admin the same way', async () => {
+    const hash = vi.spyOn(bcrypt, 'hash');
+    fakeDb.setHandler((sql) => (sql.includes('COUNT(*)') ? { rows: [{ count: 1 }] } : undefined)); // default session: role user
+    try {
+      await withServer(app, async (base) => {
+        const res = await jsonRequest(base, '/api/auth/register', { method: 'POST', headers: AUTH, body: { username: 'intruder', password: 'Correct-Password-123' } });
+        expect(res.status).toBe(403);
+      });
+      expect(hash).not.toHaveBeenCalled();
+      expect(fakeDb.pool.connect).not.toHaveBeenCalled();
+    } finally {
+      hash.mockRestore();
+    }
+  });
+
+  it('still lets an admin register a user', async () => {
+    fakeDb.setRole('admin');
+    fakeDb.setHandler((sql) => {
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: 1 }] };
+      if (sql.includes('INSERT INTO users')) return { rows: [{ id: 'u-9', username: 'friend', email: null }] };
+      return undefined;
+    });
+    await withServer(app, async (base) => {
+      const res = await jsonRequest(base, '/api/auth/register', { method: 'POST', headers: AUTH, body: { username: 'friend', password: 'Correct-Password-123' } });
+      expect(res.status).toBe(200);
     });
   });
 });

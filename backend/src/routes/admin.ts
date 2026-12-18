@@ -7,7 +7,8 @@ import pool from '../db.js';
 import { createManualBackup } from '../services/backup-create.js';
 import { DELETABLE_CATEGORIES, deleteManualBackups, findBackupFile, isValidBackupName } from '../services/backup-files.js';
 import { requireAdmin, errMsg } from '../lib/shared.js';
-import { adminUsernameSchema, adminPasswordSchema, backupCategorySchema, deleteManualBackupsSchema } from '../lib/schemas.js';
+import { readAccessLog } from '../services/access-log.js';
+import { adminUsernameSchema, adminPasswordSchema, backupCategorySchema, deleteManualBackupsSchema, accessLogQuerySchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -171,6 +172,21 @@ router.post('/api/admin/users/:id/mfa/reset', async (req, res) => {
     await pool.query('DELETE FROM trusted_devices WHERE user_id = $1', [req.params.id]);
     await pool.query('DELETE FROM mfa_challenges WHERE user_id = $1', [req.params.id]);
     res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: errMsg(err) });
+  }
+});
+
+// GET /api/admin/access-logs?q=&errors=1&limit= - The web server's access log, newest first (admin only)
+router.get('/api/admin/access-logs', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+
+  const parsed = accessLogQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  const { q, errors, limit } = parsed.data;
+
+  try {
+    res.json(await readAccessLog({ q, errorsOnly: errors === '1', limit }));
   } catch (err: any) {
     res.status(500).json({ error: errMsg(err) });
   }

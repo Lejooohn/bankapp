@@ -64,6 +64,8 @@ services:
       start_period: 15s
     volumes:
       - ${BACKUP_DIR:-./backups}:/backups
+      # Written by the web server, read and rotated by the API.
+      - access_logs:/var/log/bankapp
 
   frontend:
     build:
@@ -77,6 +79,8 @@ services:
       # Address range of the reverse proxy in front of the stack (DSM). Its X-Forwarded-For is
       # trusted only from this range. Verify on the NAS before changing it.
       TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:-172.16.0.0/12}
+    volumes:
+      - access_logs:/var/log/bankapp
     depends_on:
       backend:
         condition: service_healthy
@@ -111,6 +115,7 @@ services:
       start_period: 15s
 
 volumes:
+  access_logs:
   postgres_data:
     # Create once by hand: `docker volume create ${PGDATA_VOLUME:-bankapp-pgdata}`.
     # external: compose refuses to start when it is missing, instead of

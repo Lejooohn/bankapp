@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, getToken } from '../lib/api.js';
   import { lang, t } from '../lib/i18n.ts';
-  import { catStyle } from '../utils/categoryColor.js';
+  import { catStyle } from '../utils/categoryColor.svelte.js';
   import CategorySelect from './CategorySelect.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import type { BudgetWithProgress } from '@bankapp/shared';

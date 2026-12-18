@@ -306,14 +306,13 @@ export async function initDB() {
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'`
     );
 
-    // Bootstrap: promote BOOTSTRAP_ADMIN_USERNAME to admin if no admin exists yet (unset = no bootstrap)
-    const bootstrapAdmin = (process.env.BOOTSTRAP_ADMIN_USERNAME || '').trim();
-    if (bootstrapAdmin) {
-      await client.query(
-        `UPDATE users SET role = 'admin' WHERE username = $1 AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')`,
-        [bootstrapAdmin]
-      );
-    }
+    // Bootstrap: a database that has users but no admin (created before roles existed) gets its oldest
+    // account promoted. A new instance needs no migration: its first account is made admin at registration.
+    await client.query(
+      `UPDATE users SET role = 'admin'
+       WHERE id = (SELECT id FROM users ORDER BY created_at ASC, id ASC LIMIT 1)
+         AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')`
+    );
 
     // Multi-profile support: Add user_id to accounts
     await client.query(
@@ -323,6 +322,27 @@ export async function initDB() {
     // Multi-profile support: Add user_id to categories
     await client.query(
       `ALTER TABLE categories ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE CASCADE`
+    );
+
+    // Category colour chosen by the user (null = derived from the name on the client)
+    await client.query(
+      `ALTER TABLE categories ADD COLUMN IF NOT EXISTS color VARCHAR(7) CHECK (color ~ '^#[0-9A-Fa-f]{6}$')`
+    );
+
+    // Category icon chosen by the user (null = guessed from the name on the client)
+    await client.query(
+      `ALTER TABLE categories ADD COLUMN IF NOT EXISTS icon VARCHAR(40) CHECK (icon ~ '^[a-z0-9-]{1,40}$')`
+    );
+
+    // Categories created before colours were stored get one, in creation order, so neighbours differ.
+    // Only rows without a colour are touched: a colour the user chose is never overwritten.
+    await client.query(
+      `UPDATE categories c SET color = (ARRAY[
+         '#DC2626','#EA580C','#D97706','#65A30D','#16A34A','#0D9488','#0891B2','#0EA5E9',
+         '#2563EB','#4F46E5','#7C3AED','#C026D3','#DB2777','#92400E','#64748B'
+       ])[1 + ((r.rn - 1) % 15)::int]
+       FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at, name) AS rn FROM categories) r
+       WHERE c.id = r.id AND c.color IS NULL`
     );
 
     // Multi-profile support: Add user_id to rules
@@ -527,6 +547,34 @@ export async function initDB() {
         console.log('Migration warning: could not backfill initial balance for account', acc.id, e.message);
       }
     }
+
+    // CSV imports: one row per confirmed import, and the identity of each imported line (see
+    // services/import-match.ts). import_id has no foreign key: a restore copies operations whose
+    // import may no longer exist, and must not fail for that.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS imports (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        filename VARCHAR(255),
+        imported_count INTEGER NOT NULL,
+        ignored_count INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+    // What an undo has to revert besides the added operations, and whether it was done.
+    await client.query(`ALTER TABLE imports ADD COLUMN IF NOT EXISTS matched_ids UUID[] NOT NULL DEFAULT '{}'`);
+    await client.query(`ALTER TABLE imports ADD COLUMN IF NOT EXISTS reconciled_ids UUID[] NOT NULL DEFAULT '{}'`);
+    await client.query(`ALTER TABLE imports ADD COLUMN IF NOT EXISTS undone_at TIMESTAMP`);
+    // How the last statement of the account was read (columns of its CSV, account of its OFX file).
+    await client.query(`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS import_settings JSONB`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_imports_account ON imports(account_id, created_at DESC)`);
+    await client.query(`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS import_id UUID`);
+    await client.query(`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS import_fingerprint CHAR(64)`);
+    await client.query(
+      `CREATE INDEX IF NOT EXISTS idx_transactions_import_fingerprint
+       ON transactions(account_id, import_fingerprint) WHERE import_fingerprint IS NOT NULL`
+    );
 
     // Backup tracking table. filename is unique on its own (one row per physical
     // dump file — the sidecar and createManualBackup both name files uniquely by

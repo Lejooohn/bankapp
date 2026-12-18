@@ -232,6 +232,19 @@ export function nextOccurrenceDate(
   return candidate;
 }
 
+// Date of the occurrence of a schedule that falls in the month starting on `monthStart`, or
+// null when it has none there (other months of a quarterly schedule, before start_date, past
+// end_date). Single rule for the generation of operations and for the forecast.
+export function scheduleDueInMonth(
+  s: { day_of_month: number; frequency: string; start_date: string; skip_weekends: boolean; end_date?: string | null },
+  monthStart: Date
+): Date | null {
+  const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0);
+  const due = nextOccurrenceDate(s, monthStart);
+  if (!due || due < monthStart || due > monthEnd) return null;
+  return due;
+}
+
 // First day of the month an occurrence dated `date` belongs to. An occurrence at the end of a
 // month can be shifted into the next one by skip_weekends: it still belongs to the month before.
 export function occurrenceMonth(s: { day_of_month: number; skip_weekends: boolean }, date: Date): Date {

@@ -35,6 +35,39 @@ Monitor PostgreSQL Write-Ahead Log (WAL) gap — critical for data persistence h
 
 ---
 
+## Statement import
+
+### POST /api/accounts/:id/import
+
+Body: `csv` (content of the file, OFX included), `filename` (optional), `format` (`bankperfect` or `csv`, recognized when
+absent), `mapping` (columns of a CSV, from 0), `ofx_account` (one of the returned accounts), `preview` (default `false`), `include_lines` and
+`exclude_lines` (line numbers in the file, default empty).
+
+- `preview: true` writes nothing. It returns `counts` and `rows`, each with its `line` and `status`: `new`,
+  `duplicate` (already in the account), `pending` (confirms an unreconciled operation, same amount, up to 4 days
+  apart), `possible` (same day and amount, other name) or `trashed`.
+- A preview can answer with a question instead: `needs: "account"` with the `accounts` of the OFX file, or
+  `needs: "mapping"` with the `header`, a `sample` and a proposed `mapping`. Without `preview` this is a `400`.
+- `other_account: true` means the OFX file comes from another bank account than the last import.
+- Otherwise the comparison is made again and the `new` rows are imported, minus `exclude_lines`, plus the rows of
+  `include_lines` whatever their status. The `pending` rows left out of
+  `include_lines` mark the operation they confirm. Returns `imported`, `matched`, `ignored`, `import_id`, `skipped` and
+  `skipped_lines`.
+
+A file that cannot be read without doubt is refused with `400` and nothing is written.
+
+### GET /api/accounts/:id/imports
+
+The last 10 imports: `id`, `filename`, `created_at`, `imported_count`, `matched_count`, `remaining` (added operations not
+deleted since) and `undone_at`.
+
+### POST /api/accounts/:id/imports/:importId/undo
+
+Moves the operations added by the import to the trash and puts the confirmed ones back to unreconciled. Returns `removed`
+and `unmatched`. `404` when the import is not the caller's or was already undone. The file can then be imported again.
+
+---
+
 ## Admin Endpoints
 
 ### GET /api/admin/users
@@ -46,6 +79,15 @@ List all user accounts (admin only).
 Rename a user account (admin only).
 
 ---
+
+### GET /api/admin/access-logs?q=&errors=1&limit=
+Admin only. The web server's access log, newest first: `{ available, entries }`. Each entry has `time`, `ip`, `user`,
+`method`, `uri`, `protocol`, `status`, `bytes`, `duration` (seconds), `upstream`, `host`, `referer`, `agent`.
+`q` filters on address, user, method, URI, status and browser; `errors=1` keeps statuses 400 and above; `limit`
+is 500 by default, 2000 at most. `available` is false when no log file exists (development server).
+nginx writes the file in the `access_logs` volume; the API rotates it past 10 MB and keeps one previous file.
+The user name comes from the `X-Bankapp-User` response header, which nginx logs and removes. Request URIs are
+logged in full (search terms included); headers, cookies and bodies are not.
 
 ## Backup Endpoints
 

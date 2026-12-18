@@ -1,5 +1,7 @@
 // Line icons (lucide, 24×24 grid, drawn at stroke 1.5). Paths only: Icon.svelte sets size and stroke.
-export const ICONS: Record<string, string> = {
+import { CATEGORY_ICONS } from './category-icons.ts';
+
+const BASE_ICONS: Record<string, string> = {
   'arrow-left-right': '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
   'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   'arrow-down': '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
@@ -35,3 +37,5 @@ export const ICONS: Record<string, string> = {
   'zap': '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
   'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
+
+export const ICONS: Record<string, string> = { ...BASE_ICONS, ...CATEGORY_ICONS };

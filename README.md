@@ -7,7 +7,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 
 ![BankApp UI](https://img.shields.io/badge/Status-Production-green) ![License](https://img.shields.io/badge/License-AGPL--3.0-blue)
 
-**Latest version: 1.2.0** (2026-11-25). [What's new, and what to check before upgrading](CHANGELOG.md#120---2026-11-25)
+**Latest version: 1.3.0** (2026-12-18). [What's new, and what to check before upgrading](CHANGELOG.md#130---2026-12-18)
 
 ## 📸 Screenshots
 
@@ -17,13 +17,13 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 
 | Login | Transactions | Budgets | Statistics |
 |---|---|---|---|
-| ![Connexion](docs/screenshots/1.2.0/fr-login.png) | ![Opérations](docs/screenshots/1.2.0/fr-operations.png) | ![Budgets](docs/screenshots/1.2.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.2.0/fr-statistics.png) |
+| ![Connexion](docs/screenshots/1.3.0/fr-login.png) | ![Opérations](docs/screenshots/1.3.0/fr-operations.png) | ![Budgets](docs/screenshots/1.3.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.3.0/fr-statistics.png) |
 
 **English**
 
 | Login | Transactions | Budgets | Statistics |
 |---|---|---|---|
-| ![Login](docs/screenshots/1.2.0/en-login.png) | ![Transactions](docs/screenshots/1.2.0/en-operations.png) | ![Budgets](docs/screenshots/1.2.0/en-budgets.png) | ![Statistics](docs/screenshots/1.2.0/en-statistics.png) |
+| ![Login](docs/screenshots/1.3.0/en-login.png) | ![Transactions](docs/screenshots/1.3.0/en-operations.png) | ![Budgets](docs/screenshots/1.3.0/en-budgets.png) | ![Statistics](docs/screenshots/1.3.0/en-statistics.png) |
 
 ---
 
@@ -32,7 +32,7 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 ### 📊 Core Functionality
 - **Multi-Account Management** – Manage multiple bank accounts with real-time balance tracking
 - **Smart Categorization** – Automatically categorize transactions using customizable rules
-- **CSV Import** – Import bank statements (BankPerfect format with `;` separator)
+- **Statement Import** – OFX files, any bank CSV (columns chosen once per account) or BankPerfect exports, with a preview, duplicate detection and undo
 - **Transaction Search** – Accent-insensitive search across merchant names and details
 - **Recurring Transactions** – Schedule and track monthly, quarterly, semi-annual, and annual expenses
 - **Budgets** – Set spending limits per category/account (daily, weekly, monthly, or yearly period) with a custom color per budget
@@ -85,7 +85,7 @@ docker-compose up -d --build
 # Production deployment: see docs/DEPLOYMENT.md
 ```
 
-**First login:** the very first account is created via the registration screen when the database is empty. Every subsequent account must be created by an admin from the user management panel.
+**First login:** the very first account is created via the registration screen when the database is empty, and it is the admin. Every subsequent account must be created by an admin from the user management panel.
 
 Outside production (`NODE_ENV` not `production`), an empty database also gets a development account named `admin` with the password `admin`. It has the `user` role, not the admin role, and it is never created in production. Change or remove it before exposing a development instance.
 
@@ -108,20 +108,24 @@ docker-compose down
 
 The account appears in the left sidebar. Click to view transactions.
 
-### 2. Import Transactions from CSV
+### 2. Import a Bank Statement
 
-1. In an account, click **"Importer un CSV"** (Import CSV)
-2. Select a BankPerfect export file (`;`-separated CSV)
-3. Expected columns: `Date`, `Merchant/Tiers`, `Amount`, `Type`, `Details`
-4. Click **"Importer"** (Import)
-5. Transactions appear immediately in the transaction list
+1. In an account, click **"Importer un relevé"** (Import a statement)
+2. Select an OFX file, a CSV from your bank or a BankPerfect export. Prefer OFX when your bank offers it: there is nothing to set up
+3. For a bank CSV, check the proposed columns; they are kept for the next files of the account. A BankPerfect export is recognized when it has these columns, in this order: `Date`, `Mode` (operation type), `Tiers`, `Détails`, `Catégorie`, `Sous-catégorie`, `Montant`, `Pointage` (`P` = reconciled). The first line is the header and is not read.
+4. Check the preview: new lines are ticked, lines already in the account are not. Nothing is written yet
+5. Click **"Importer"** (Import)
 
-**CSV Format Example:**
+**BankPerfect Format Example:**
 ```
-Date;Tiers;Amount;Type;Details
-2024-01-15;Amazon;-49.99;Carte;Purchase
-2024-01-16;Salary;+2500.00;Versement;Monthly salary
+Date;Mode;Tiers;Détails;Catégorie;Sous-catégorie;Montant;Pointage
+15/01/2026;Carte;Amazon;Purchase;Shopping;;-49,99;P
+16/01/2026;Virement reçu;Salary;Monthly salary;Income;;2 500,00;
 ```
+
+- Dates are `DD/MM/YYYY`. Amounts accept a decimal comma or point and thousands separators (`1 234,56`, `1.234,56`). `1.234` is refused, because it can be read two ways.
+- The sign written in the file is used. In a file without signs, the type decides (`Carte`, `Prélèvement`, `Virement émis`, `Retrait DAB`, `Chèque émis` are expenses; `Versement`, `Virement reçu`, `Dépôt de chèque`, `Solde initial` are income); any other type needs a `+` or `-`.
+- One unreadable line refuses the whole file, with the line numbers. Lines with no date or no amount are skipped and reported.
 
 ### 3. Categorize Transactions
 
@@ -426,9 +430,9 @@ To turn it off, enter your password and a current code (or a recovery code). If 
 - Add the exact origin you're browsing from (scheme + host + port) to `CORS_ORIGINS` in `.env`, then recreate the backend container
 
 ### Transactions Not Importing
-- Verify CSV format: `;`-separated (not comma)
-- Required columns: `Date`, `Tiers`, `Amount`
-- Check date format (YYYY-MM-DD)
+- Prefer the OFX file when your bank offers one
+- For a CSV, use **"Modifier les colonnes"** in the preview: a wrong date format or amount column is the usual cause
+- A BankPerfect export needs its 8 columns, in the order given in "Import a Bank Statement", and DD/MM/YYYY dates
 
 ### Login Issues
 - New installs outside production: the development account `admin` / `admin` exists (see Quick Start; it is not an admin), or register the first account if the database is empty
@@ -505,7 +509,7 @@ git push origin feature/my-feature
 - **Translations:** Add keys to `i18n.ts` + use `$t()` in templates
 - **Ownership checks:** Every endpoint that reads/writes account-scoped data must verify the requester owns that account before touching it
 - **Security regressions:** a fix comes with a test that fails on the previous code (see `backend/src/security/`)
-- **Changelog:** every change goes under `## [Unreleased]` in `CHANGELOG.md`, in the same commit (see `docs/versioning.md`)
+- **Changelog:** every change goes under `## [Unreleased]` in both `CHANGELOG.md` (English, authoritative) and `CHANGELOG.fr.md` (French), in the same commit (see `docs/versioning.md`)
 
 ---
 
@@ -563,7 +567,7 @@ audit (2026-11-16) and its open points are in `CHANGELOG.md` and `docs/api.md`.
 - **Session token in the browser's `localStorage`.** Cross-site scripting could read it. The Content-Security-Policy and the absence of inline scripts reduce that risk. Moving the session to an `HttpOnly` cookie would remove it, and is a larger change to the sign-in flow.
 - **Guessing without a second factor** is not capped account-wide (see Authentication). Wrong guesses from many addresses are not slowed beyond the per-address limits.
 - **Rate limits are in memory.** A restart resets them.
-- **CSV import has no duplicate check.** Importing the same statement twice creates the operations twice.
+- **CSV import matches a scheduled operation up to 4 days apart, with the exact amount.** If the bank books it later or for another amount, both operations are kept.
 - **Second-factor email or hardware keys are not supported**; only TOTP and recovery codes.
 - **No TLS on the PostgreSQL connection.** Backend and database rely on the private Docker network.
 - **No column-level encryption in the database.** Only backups are encrypted at rest; live balances and transactions are plain in PostgreSQL.

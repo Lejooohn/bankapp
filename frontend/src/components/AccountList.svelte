@@ -251,7 +251,7 @@
           {#if account.account_type !== 'savings'}
             <button class="dropdown-item" onclick={() => { closeMenu(); showImportModal = true; }}>
               <Icon name="download" />
-              {$t('Importer un CSV')}
+              {$t('Importer un relevé')}
             </button>
           {/if}
           <div class="dropdown-sep"></div>
@@ -325,7 +325,7 @@
   <ImportCSVModal
     account={selectedAccountForMenu}
     on:close={() => (showImportModal = false)}
-    on:created={() => { const importedAccountId = selectedAccountForMenu.id; showImportModal = false; dispatch('updated', { accountId: importedAccountId }); }}
+    on:created={() => dispatch('updated', { accountId: selectedAccountForMenu.id })}
   />
 {/if}
 

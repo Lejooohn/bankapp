@@ -19,8 +19,17 @@ What a user can do in BankApp, screen by screen. The README has the short list a
 
 ## Import and export
 
-- CSV import (`;`-separated, columns `Date`, `Tiers`, `Amount`, optional details), up to 50 MB per file.
-  **Each line becomes an operation. Importing the same file twice creates duplicates: there is no check yet.**
+- Statement import, up to 50 MB per file: OFX (versions 1 and 2), any CSV whose columns you choose once per account, or a
+  BankPerfect export (8 columns described in the README). An unreadable
+  or ambiguous line refuses the whole file; lines with no date or no amount are skipped and reported.
+  The file is compared with the account first and nothing is written before you confirm. Lines already in the account
+  are left out, so overlapping statements can be imported. A line with the day and amount of an existing operation but
+  another name is listed under "To check"; a line whose operation is in the trash is listed too. Every line can be
+  ticked or unticked. An imported operation is still recognized after being renamed or moved.
+- A line with the amount of an operation still to be reconciled (scheduled or typed by hand), up to 4 days apart, confirms
+  that operation instead of adding one. The operation keeps its date, and is ticked when the file marks the line `P`.
+- The categorization rules are applied to the imported lines, the most recent rule first; they win over the category of the file.
+- The last 10 imports are listed in the import dialog and can be undone: added operations go to the trash, confirmed ones wait again.
 - CSV and PDF export of a filtered list.
 
 ## Categories and rules
@@ -58,6 +67,7 @@ What a user can do in BankApp, screen by screen. The README has the short list a
 - Password sign-in, with an optional second factor (authenticator app, recovery codes, trusted device for 20 days).
 - Automatic lock after 15 minutes; the password unlocks the screen.
 - Admin area: user list, rename, password and second-factor resets, account deletion.
+- Access log (admin): every request received by the web server, HAProxy style, with text and error filters.
 - Every backup is encrypted at rest.
 
 ## Interface

@@ -3,7 +3,7 @@ import express from 'express';
 
 import pool from '../db.js';
 import { checkAccountOwnership, errMsg } from '../lib/shared.js';
-import { accountSchema } from '../lib/schemas.js';
+import { accountSchema, patchAccountSchema, reorderAccountSchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -67,7 +67,9 @@ router.get('/api/accounts/:id', async (req, res) => {
 
 router.patch('/api/accounts/:id', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { name, bank_name, description } = req.body;
+  const parsed = patchAccountSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  const { name, bank_name, description } = parsed.data;
   try {
     const result = await pool.query(
       `UPDATE accounts SET name = COALESCE($1, name), bank_name = $2, description = $3, updated_at = NOW() WHERE id = $4 AND user_id = $5 RETURNING *`,
@@ -93,7 +95,9 @@ router.patch('/api/accounts/:id/set-default', async (req, res) => {
 
 router.patch('/api/accounts/:id/reorder', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { direction } = req.body;
+  const parsed = reorderAccountSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  const { direction } = parsed.data;
   try {
     const account = await pool.query(
       'SELECT sort_order FROM accounts WHERE id = $1 AND user_id = $2',

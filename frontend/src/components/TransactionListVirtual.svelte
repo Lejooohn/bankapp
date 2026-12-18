@@ -54,10 +54,10 @@
   let deleteMonthDate = $state(null);
 
   // ── Search / filters ──────────────────────────────────────────
-  let showOnlyPending = $state(false);
   let selectedCategory = '';
   let searchQuery = $state('');  // unified: text or amount (>100, <-50…)
   let searchResults = $state([]);
+  let searchTotal = $state(0); // matches on the server (the list itself holds at most 500)
   let isSearching = $state(false);
   let isLoading = $state(false);
 
@@ -74,15 +74,15 @@
   let filterReconciled = $state(null); // null | true | false
   let showAdvancedFilters = $state(false);  // Toggle panel visibility
 
-  // Toggle which filters are active
-  let activeFilters = $state({
-    text: false,
-    amountComparison: false,
-    amountRange: false,
-    dateRange: false,
-    category: false,
-    reconciled: false
-  });
+  // A filter is active as soon as it holds a value
+  let amountActive = $derived(amountComparison === 'range'
+    ? !!(String(amountRangeMin).trim() || String(amountRangeMax).trim())
+    : !!String(amountComparisonValue).trim());
+  let dateActive = $derived(!!(dateRangeStart || dateRangeEnd));
+  let categoryActive = $derived(!!filterCategory);
+  let reconciledActive = $derived(filterReconciled !== null);
+  // A search or a filter is on: the list shows its results, even when there are none
+  let queryActive = $derived(!!searchText.trim() || amountActive || dateActive || categoryActive || reconciledActive);
 
   // ── Month collapse state ─────────────────────────────────────
   let collapsedMonths = $state(new Set<string>()); // Format: "YYYY-MM"
@@ -154,29 +154,30 @@
         params.append('q', searchText.trim());
         if (excludeText) params.append('excludeText', 'true');
       }
-      // Advanced filters (only if enabled via checkbox)
-      if (activeFilters.amountComparison && String(amountComparisonValue).trim()) {
-        params.append('amountOp', amountComparison);
-        params.append('amountVal', String(amountComparisonValue));
+      // Filters (each applies once it holds a value)
+      if (amountActive) {
+        if (amountComparison === 'range') {
+          if (String(amountRangeMin).trim()) params.append('min', String(amountRangeMin));
+          if (String(amountRangeMax).trim()) params.append('max', String(amountRangeMax));
+        } else {
+          params.append('amountOp', amountComparison);
+          params.append('amountVal', String(amountComparisonValue));
+        }
       }
-      if (activeFilters.amountRange && (String(amountRangeMin).trim() || String(amountRangeMax).trim())) {
-        if (amountRangeMin) params.append('min', String(amountRangeMin));
-        if (amountRangeMax) params.append('max', String(amountRangeMax));
-      }
-      if (activeFilters.dateRange && (dateRangeStart || dateRangeEnd)) {
+      if (dateActive) {
         if (dateRangeStart) params.append('startDate', dateRangeStart);
         if (dateRangeEnd) params.append('endDate', dateRangeEnd);
       }
-      if (activeFilters.category && filterCategory) {
+      if (categoryActive) {
         params.append('category', filterCategory);
       }
-      if (activeFilters.reconciled && filterReconciled !== null) {
+      if (reconciledActive) {
         params.append('reconciled', String(filterReconciled));
       }
 
-      const { data } = await api.get(`/api/accounts/${account.id}/transactions/search?${params}`);
+      const { data, total } = await api.get(`/api/accounts/${account.id}/transactions/search?${params}`);
       // Ignore stale responses: the filters changed (or were cleared) while this request was in flight
-      if (generation === searchGenerationRef.value) searchResults = data;
+      if (generation === searchGenerationRef.value) { searchResults = data; searchTotal = total ?? data.length; }
     } catch (e) { console.error(e); }
     finally { isSearching = false; }
   }
@@ -361,10 +362,9 @@
     dispatch('updated');
   }
 
-  function clearSearch() {
-    searchQuery = '';
-    searchText = '';
+  function clearFilters() {
     excludeText = false;
+    amountComparison = '>';
     amountComparisonValue = '';
     amountRangeMin = '';
     amountRangeMax = '';
@@ -372,37 +372,34 @@
     dateRangeEnd = '';
     filterCategory = '';
     filterReconciled = null;
-    activeFilters = {
-      text: false,  // No longer used (text filter always active)
-      amountComparison: false,
-      amountRange: false,
-      dateRange: false,
-      category: false,
-      reconciled: false
-    };
+  }
+
+  function clearSearch() {
+    searchQuery = '';
+    searchText = '';
+    clearFilters();
     searchResults = [];
   }
 
   // ── Derived ───────────────────────────────────────────────────
   let hasMore = $derived(transactions.length < totalTransactions);
   $effect.pre(() => {
-    const hasQuery = searchText.trim() ||
-                     (activeFilters.amountComparison && String(amountComparisonValue).trim() && amountComparison) ||
-                     (activeFilters.amountRange && (String(amountRangeMin).trim() || String(amountRangeMax).trim())) ||
-                     (activeFilters.dateRange && (dateRangeStart || dateRangeEnd)) ||
-                     (activeFilters.category && filterCategory) ||
-                     (activeFilters.reconciled && filterReconciled !== null);
+    const hasQuery = queryActive;
+    // Every value that feeds the request is read here, so any change re-runs the search
+    excludeText; amountComparison; amountComparisonValue; amountRangeMin; amountRangeMax;
+    dateRangeStart; dateRangeEnd; filterCategory; filterReconciled;
     untrack(() => {
       clearTimeout(searchDebounce);
       const generation = bumpSearchGeneration();
       if (hasQuery) {
+        isSearching = true;
         searchDebounce = setTimeout(() => performSearch(generation), 300);
       } else {
         searchResults = [];
       }
     });
   });
-  let isSearchActive = $derived(searchResults.length > 0);
+  let isSearchActive = $derived(queryActive);
   // Single filter pass (#11)
   // Keyed #each in TransactionTable throws on duplicate ids, so keep the first occurrence only.
   function uniqueById<T extends { id: string }>(list: T[]): T[] {
@@ -414,10 +411,7 @@
     });
   }
   let displayed = $derived(uniqueById(isSearchActive ? searchResults : allTransactions)
-    .filter(t =>
-      (!showOnlyPending || !t.is_reconciled) &&
-      (!selectedCategory || t.category === selectedCategory)
-    ));
+    .filter(t => !selectedCategory || t.category === selectedCategory));
   $effect.pre(() => {
     displayed;
     untrack(() => {
@@ -481,7 +475,33 @@
   });
   // ── Formatting ────────────────────────────────────────────────
   let currentLocale = $derived(($lang === 'fr' ? 'fr-FR' : 'en-US'));
-  let activeFilterCount = $derived(Object.entries(activeFilters).filter(([k, on]) => k !== 'text' && on).length);
+  // Removable chips for the filters in force, visible even when the panel is closed
+  const fmtNum = (v: string | number) => Number(v).toLocaleString(currentLocale);
+  const OPS: Record<string, string> = { '>': '>', '<': '<', '>=': '≥', '<=': '≤', '=': '=' };
+  let filterChips = $derived.by(() => {
+    const chips: { key: string; label: string; clear: () => void }[] = [];
+    if (amountActive) {
+      const min = String(amountRangeMin).trim(), max = String(amountRangeMax).trim();
+      const label = amountComparison !== 'range'
+        ? `${$t('Montant')} ${OPS[amountComparison]} ${fmtNum(amountComparisonValue)} €`
+        : min && max ? `${$t('Montant')} ${fmtNum(min)} – ${fmtNum(max)} €`
+        : min ? `${$t('Montant')} ≥ ${fmtNum(min)} €` : `${$t('Montant')} ≤ ${fmtNum(max)} €`;
+      chips.push({ key: 'amount', label, clear: () => { amountComparisonValue = ''; amountRangeMin = ''; amountRangeMax = ''; } });
+    }
+    if (dateActive) {
+      const f = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString(currentLocale, { day: '2-digit', month: '2-digit', year: '2-digit' });
+      const label = dateRangeStart && dateRangeEnd ? `${f(dateRangeStart)} – ${f(dateRangeEnd)}`
+        : dateRangeStart ? `${$t('Depuis le')} ${f(dateRangeStart)}` : `${$t('Jusqu\'au')} ${f(dateRangeEnd)}`;
+      chips.push({ key: 'date', label, clear: () => { dateRangeStart = ''; dateRangeEnd = ''; } });
+    }
+    if (categoryActive) chips.push({ key: 'category', label: filterCategory, clear: () => { filterCategory = ''; } });
+    if (reconciledActive) chips.push({ key: 'reconciled', label: filterReconciled ? $t('Pointées') : $t('À pointer'), clear: () => { filterReconciled = null; } });
+    if (excludeText && searchText.trim()) chips.push({ key: 'exclude', label: `${$t('Sans')} « ${searchText.trim()} »`, clear: () => { excludeText = false; } });
+    return chips;
+  });
+  let activeFilterCount = $derived(filterChips.length);
+  // The count says how many operations match while a search or a filter is on, the account total otherwise
+  let filtering = $derived(!!searchText.trim() || filterChips.length > 0);
   let pendingCount = $derived(allTransactions.filter(t => !t.is_reconciled).length);
 </script>
 
@@ -499,7 +519,9 @@
   <div class="tx-panel-header">
     <div class="tx-heading">
       <span class="tx-panel-title">{$t('Opérations')}</span>
-      <span class="tx-count">{displayed.length.toLocaleString(currentLocale)} / {totalTransactions.toLocaleString(currentLocale)}</span>
+      <span class="tx-count">{filtering
+        ? `${searchTotal.toLocaleString(currentLocale)} ${$t(searchTotal > 1 ? 'résultats' : 'résultat')} ${$t('résultats sur')} ${totalTransactions.toLocaleString(currentLocale)}`
+        : `${totalTransactions.toLocaleString(currentLocale)} ${$t(totalTransactions > 1 ? 'opérations' : 'opération')}`}</span>
     </div>
 
     <!-- Search bar + advanced filters toggle -->
@@ -507,7 +529,7 @@
       <div class="search-wrap">
         <Icon name="search" />
         <input type="text" bind:value={searchText} placeholder={$t('Rechercher')} aria-label={$t('Rechercher une transaction…')} />
-        {#if searchText || Object.values(activeFilters).some(Boolean)}
+        {#if searchText || filterChips.length > 0}
           <button class="btn-icon search-clear" onclick={clearSearch} title={$t('Effacer')} aria-label={$t('Effacer')}><Icon name="x" /></button>
         {/if}
       </div>
@@ -518,7 +540,7 @@
         {$t('Filtres')}
         {#if activeFilterCount > 0}<span class="btn-count">{activeFilterCount}</span>{/if}
       </button>
-      <button class="btn btn-ghost" class:active={showOnlyPending} aria-pressed={showOnlyPending} onclick={() => (showOnlyPending = !showOnlyPending)}>
+      <button class="btn pending-filter" class:active={filterReconciled === false} aria-pressed={filterReconciled === false} onclick={() => (filterReconciled = filterReconciled === false ? null : false)}>
         {$t('À pointer')}
         <span class="btn-count">{pendingCount}</span>
       </button>
@@ -576,7 +598,7 @@
 
   {#if showAdvancedFilters}
     <TransactionFilters
-      bind:searchText
+      hasText={!!searchText.trim()}
       bind:excludeText
       bind:amountComparison
       bind:amountComparisonValue
@@ -586,9 +608,20 @@
       bind:dateRangeEnd
       bind:filterCategory
       bind:filterReconciled
-      bind:activeFilters
       {allCategoryNames}
     />
+  {/if}
+
+  {#if filterChips.length > 0}
+    <div class="chips" role="list" aria-label={$t('Filtres')}>
+      {#each filterChips as chip (chip.key)}
+        <span class="chip" role="listitem">
+          {chip.label}
+          <button type="button" class="chip-x" onclick={chip.clear} title={$t('Effacer')} aria-label={`${$t('Effacer')} : ${chip.label}`}><Icon name="x" /></button>
+        </span>
+      {/each}
+      <button type="button" class="chips-clear" onclick={clearFilters}><Icon name="x" />{$t('Effacer les filtres')}</button>
+    </div>
   {/if}
 
   <TransactionTable
@@ -662,7 +695,7 @@
     flex-wrap: wrap;
     gap: 8px;
     flex: 1;
-    max-width: 720px;
+    max-width: 440px;
     margin: 0 auto 0 12px;
   }
 
@@ -677,6 +710,60 @@
     gap: 8px;
   }
 
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--cobalt-border);
+    background: color-mix(in srgb, var(--cobalt) 6%, var(--surface));
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 10px;
+    font-size: 13px;
+    color: var(--cobalt);
+    background: var(--cobalt-light);
+    border: 1px solid var(--cobalt-border);
+    border-radius: 999px;
+  }
+  .chip-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .chip-x:hover { background: color-mix(in srgb, var(--cobalt) 18%, transparent); }
+  .chip-x :global(svg) { width: 12px; height: 12px; }
+  .chips-clear {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 4px;
+    padding: 2px 10px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--danger-text);
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 150ms var(--ease);
+  }
+  .chips-clear :global(svg) { width: 14px; height: 14px; }
+  .chips-clear:hover { background: color-mix(in srgb, var(--danger-text) 18%, transparent); }
+
   .btn-count {
     font-family: var(--font-mono);
     font-size: 12px;
@@ -684,6 +771,20 @@
     color: var(--text-3);
   }
   .btn.active .btn-count { color: inherit; }
+
+  /* The "À pointer" filter wears the background of the pending rows (TransactionTable), over the same card */
+  .btn.pending-filter {
+    background: color-mix(in srgb, var(--pending-fill) var(--pending-mix), var(--card));
+    color: var(--pending);
+    border: 1px solid color-mix(in srgb, var(--pending-fill) 40%, transparent);
+  }
+  .btn.pending-filter:hover { background: color-mix(in srgb, var(--pending-fill) calc(var(--pending-mix) * 1.6), var(--card)); }
+  /* Filter on: same amber, stronger, with a full edge */
+  .btn.pending-filter.active {
+    background: color-mix(in srgb, var(--pending-fill) calc(var(--pending-mix) * 2), var(--card));
+    border-color: var(--pending-fill);
+  }
+  .pending-filter .btn-count { color: inherit; }
 
   /* Count of deleted operations, in the corner of the trash button (red as soon as it holds one) */
   .trash-badge {

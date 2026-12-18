@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import crypto from 'crypto';
+import { pgEnvFromUrl } from './pg-connection.js';
 
 export const RESTORABLE_TABLES = ['categories', 'categorization_rules', 'schedules', 'transactions'] as const;
 export type RestorableTable = typeof RESTORABLE_TABLES[number];
@@ -87,7 +88,10 @@ export function buildStagingScript(
 // `postgresql-client` package in the backend's Docker image (see Task 3).
 export function loadStagingSchema(databaseUrl: string, script: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const psql = spawn('psql', [databaseUrl, '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const psql = spawn('psql', ['-v', 'ON_ERROR_STOP=1'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, ...pgEnvFromUrl(databaseUrl) },
+    });
     let stderr = '';
     psql.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
     psql.on('error', reject);

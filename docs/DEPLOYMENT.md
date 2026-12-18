@@ -15,7 +15,12 @@ The stack is: PostgreSQL, the API (`backend`), the web app (`frontend`, served b
 2. Set `POSTGRES_PASSWORD` and `ENCRYPTION_KEY` (see the README, *Configuration*).
    `ENCRYPTION_KEY` protects every backup and two-factor secret: store a copy outside the server.
 3. Set `CORS_ORIGINS` to the exact URL you open in the browser.
-4. Create the database volume and the network by hand, so that Compose never initialises an empty database by mistake:
+4. If a reverse proxy sits in front of the web container, pin it: `TRUSTED_PROXY_CIDR=<gateway>/32`, the single
+   address it connects from (the gateway of the stack's network:
+   `docker network inspect <NETWORK_NAME> --format '{{(index .IPAM.Config 0).Gateway}}'`). The default
+   `172.16.0.0/12` trusts every Docker network of the host, so another container could forge `X-Forwarded-For`
+   and pick its own rate-limit bucket.
+5. Create the database volume and the network by hand, so that Compose never initialises an empty database by mistake:
 
    ```bash
    docker volume create bankapp-pgdata      # or the name you set in PGDATA_VOLUME

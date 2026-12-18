@@ -1,10 +1,10 @@
 <script lang="ts">
   import { lang, t } from '../../lib/i18n.ts';
-  import { catDotStyle } from '../../utils/categoryColor.js';
+  import { catDotStyle } from '../../utils/categoryColor.svelte.js';
 
   // Expense categories, largest first. The bar length is the amount, the dot is the category:
   // one neutral bar color, so a long list stays readable.
-  interface Item { name: string; value: number; avgPerMonth?: number }
+  interface Item { name: string; value: number; avgPerMonth?: number; uncategorized?: boolean }
   let { items, format }: { items: Item[]; format: (value: number) => string } = $props();
 
   let sorted = $derived([...items].sort((a, b) => b.value - a.value));
@@ -22,7 +22,7 @@
 <ol class="ranking">
   {#each sorted as item (item.name)}
     <li>
-      <span class="name" style={catDotStyle(item.name)} title={item.name}><span class="name-text">{item.name}</span></span>
+      <span class="name" style={item.uncategorized ? '--dot: var(--text-3)' : catDotStyle(item.name)} title={item.name}><span class="name-text">{item.name}</span></span>
       <span class="amount">{format(item.value)}</span>
       <span class="track" aria-hidden="true"><span class="bar" style="width:{(item.value / max) * 100}%"></span></span>
       <span class="meta">

@@ -30,6 +30,30 @@ export function checkRateLimit(key: string, maxAttempts: number, windowMs: numbe
   return true;
 }
 
+// The address a rate-limit counter is keyed on. An IPv6 client owns a whole /64 (2^64 addresses),
+// so keying on the exact address would let it start a fresh budget with every request: all addresses
+// of a /64 share one key. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is the same client as a.b.c.d.
+export function rateLimitClient(ip: string | undefined): string {
+  if (!ip) return 'unknown';
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (!ip.includes(':')) return ip;
+  // Expand "::" so the first four groups (the /64 prefix) can be read.
+  const [head, tail] = ip.split('::');
+  const headGroups = head ? head.split(':') : [];
+  const tailGroups = tail !== undefined && tail !== '' ? tail.split(':') : [];
+  const missing = tail === undefined ? 0 : 8 - headGroups.length - tailGroups.length;
+  const groups = [...headGroups, ...Array(Math.max(missing, 0)).fill('0'), ...tailGroups];
+  const prefix = groups.slice(0, 4).map(g => (parseInt(g || '0', 16) || 0).toString(16));
+  while (prefix.length < 4) prefix.push('0');
+  return `${prefix.join(':')}::/64`;
+}
+
+// Names the user of a request for the web server's access log. nginx logs this header and removes it.
+export function tagAccessLogUser(res: { setHeader(name: string, value: string): unknown }, username: string | undefined): void {
+  if (username) res.setHeader('X-Bankapp-User', encodeURIComponent(username));
+}
+
 // Hash token with SHA256 for deterministic storage and verification
 export function hashTokenForStorage(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -168,6 +192,16 @@ export function recordFailedAttempt(key: string, windowMs: number): void {
 export function isRateLimited(key: string, maxFailures: number): boolean {
   const entry = rateLimitMap.get(key);
   return !!entry && Date.now() <= entry.resetTime && entry.attempts >= maxFailures;
+}
+
+// Gives back one attempt reserved with checkRateLimit (a request that turned out to be legitimate).
+// `reserved` is the window entry read right after the reservation: if that window has since expired and
+// been replaced, the attempt belongs to a window that no longer exists and the new one is left alone.
+export function refundAttempt(key: string, reserved: { attempts: number; resetTime: number } | undefined): void {
+  const entry = rateLimitMap.get(key);
+  if (!entry || entry !== reserved || Date.now() > entry.resetTime) return;
+  entry.attempts = Math.max(entry.attempts - 1, 0);
+  if (entry.attempts === 0) rateLimitMap.delete(key);
 }
 
 export function clearRateLimit(key: string): void {

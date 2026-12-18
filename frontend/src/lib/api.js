@@ -245,6 +245,13 @@ export function listUsers() {
   return api.get('/api/admin/users');
 }
 
+export function getAccessLogs({ q = '', errorsOnly = false, limit = 500 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (q) params.set('q', q);
+  if (errorsOnly) params.set('errors', '1');
+  return api.get(`/api/admin/access-logs?${params}`);
+}
+
 export function renameUser(id, username) {
   return api.patch(`/api/admin/users/${id}`, { username });
 }
