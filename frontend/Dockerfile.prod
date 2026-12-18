@@ -24,6 +24,8 @@ FROM nginx:stable-alpine
 COPY frontend/deploy/default.conf.template /etc/nginx/templates/default.conf.template
 COPY frontend/deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
+# Shared with the API through the access_logs volume (docker-compose.yml).
+RUN mkdir -p /var/log/bankapp
 
 # Plage IP des proxys de confiance (le DSM). Seule cette variable est substituée dans le modèle.
 ENV TRUSTED_PROXY_CIDR=172.16.0.0/12 \

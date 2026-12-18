@@ -1,7 +1,7 @@
 <script lang="ts">
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
-  import { catStyle } from '../utils/categoryColor.js';
+  import { catStyle } from '../utils/categoryColor.svelte.js';
   import { lang, t } from '../lib/i18n.ts';
   import CategorySelect from './CategorySelect.svelte';
   import ModeSelect from './ModeSelect.svelte';
@@ -58,7 +58,9 @@
     }
     formError = '';
     isLoading = true;
-    const isCredit = CREDIT_TYPES.has(formData.transaction_type);
+    // A card refund is a credit: the sign only follows the type when the type was changed.
+    const sameType = formData.transaction_type === (transaction.transaction_type || 'Prélèvement');
+    const isCredit = sameType ? parseFloat(transaction.amount) > 0 : CREDIT_TYPES.has(formData.transaction_type);
     const finalAmount = Math.abs(parseFloat(formData.amount)) * (isCredit ? 1 : -1);
     try {
       await api.patch(`/api/transactions/${transaction.id}`, {
@@ -107,7 +109,7 @@
     </div>
     <div class="field">
       <label for="et-cat">{$t('Catégorie')}</label>
-      <CategorySelect bind:value={formData.category} categories={localCategories} label={$t('Aucune')} />
+      <CategorySelect id="et-cat" bind:value={formData.category} categories={localCategories} label={$t('Aucune')} accountId={account.id} suggestFor={formData.tiers} />
     </div>
     {#if account.account_type !== 'savings'}
       <div class="add-to-rule-section">

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
-  import { catStyle } from '../utils/categoryColor.js';
+  import { catStyle } from '../utils/categoryColor.svelte.js';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import TransactionMatchRow from './TransactionMatchRow.svelte';

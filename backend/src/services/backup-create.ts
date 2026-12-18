@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import { pgEnvFromUrl } from './pg-connection.js';
 import { assertEncryptionConfigured, beginEncryptStream, finalizeEncryptStream } from './encryption.js';
 
 export function generateBackupFilename(date: Date = new Date()): string {
@@ -41,7 +42,8 @@ export function createManualBackup(
   const filename = generateBackupFilename();
   const filePath = path.join(backupDir, 'manual', filename);
   const command = opts.command ?? 'pg_dump';
-  const args = opts.args ?? [databaseUrl];
+  // The connection goes in the environment, not in argv, where `ps` would show the password.
+  const args = opts.args ?? [];
 
   // Ensure the backup directory exists
   const manualDir = path.join(backupDir, 'manual');
@@ -61,7 +63,10 @@ export function createManualBackup(
       out.destroy();
     };
 
-    const dump = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const dump = spawn(command, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: opts.args ? process.env : { ...process.env, ...pgEnvFromUrl(databaseUrl) },
+    });
     let stderr = '';
     dump.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
     dump.on('error', fail);

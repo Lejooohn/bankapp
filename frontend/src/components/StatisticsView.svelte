@@ -5,7 +5,7 @@
   import { t, lang } from '../lib/i18n.ts';
   import { api, subscribeToEvents } from '../lib/api.js';
   import { theme } from '../lib/theme.ts';
-  import { catDotStyle } from '../utils/categoryColor.js';
+  import { catDotStyle } from '../utils/categoryColor.svelte.js';
   import Icon from './Icon.svelte';
   import CategoryRanking from './statistics/CategoryRanking.svelte';
 
@@ -23,7 +23,10 @@
 
   let selectedYear = $state(parseInt(selectedMonth.split('-')[0]));
   let selectedMonthNum = $state(parseInt(selectedMonth.split('-')[1]));
-  let showMonthPicker = false;
+  // Transfers between own accounts are neither income nor spending: left out unless asked for.
+  let excludeTransfers = $state(true);
+  const thisYear = new Date().getFullYear();
+  const years = Array.from({ length: 10 }, (_, i) => thisYear - 9 + i);
 
   $effect.pre(() => {
     const year = selectedYear;
@@ -33,10 +36,13 @@
     });
   });
 
+  const transfersParam = () => (excludeTransfers ? 'exclude_transfers=1' : '');
+
   async function loadStats() {
+    const q = transfersParam();
     const [exp, cat] = await Promise.all([
-      api.get(`/api/accounts/${account.id}/stats/expenses-by-month`),
-      api.get(`/api/accounts/${account.id}/stats/top-categories`)
+      api.get(`/api/accounts/${account.id}/stats/expenses-by-month${q ? `?${q}` : ''}`),
+      api.get(`/api/accounts/${account.id}/stats/top-categories${q ? `?${q}` : ''}`)
     ]);
 
     expensesByMonth = exp;
@@ -44,7 +50,8 @@
   }
 
   async function loadMonthCategories(month: string) {
-    const data = await api.get(`/api/accounts/${account.id}/stats/categories-by-month?month=${month}`);
+    const q = transfersParam();
+    const data = await api.get(`/api/accounts/${account.id}/stats/categories-by-month?month=${month}${q ? `&${q}` : ''}`);
     monthCategoriesData = data;
   }
 
@@ -162,18 +169,43 @@
   async function handleMonthChange() {
     try {
       await loadMonthCategories(selectedMonth);
+      error = '';
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur lors du chargement des catégories');
     }
   }
 
+  async function handleTransfersToggle() {
+    try {
+      await Promise.all([loadStats(), loadMonthCategories(selectedMonth)]);
+      error = '';
+    } catch (e) {
+      console.error(e);
+      error = e.message || $t('Erreur lors du chargement des statistiques');
+    }
+  }
+
+  // The API sends uncategorized spending with a null name
+  const label = (name: string | null) => name ?? $t('Sans catégorie');
+  const labelled = (items: any[]) => items.map(i => ({ ...i, name: label(i.name), uncategorized: i.name === null }));
+  let topLabelled = $derived(labelled(topCategories));
+  let monthLabelled = $derived(labelled(monthCategoriesData));
+
   onMount(async () => {
     try {
-      await Promise.all([
-        loadStats(),
-        loadMonthCategories(selectedMonth)
-      ]);
+      await loadStats();
+      // Early in a month nothing is spent yet: open on the latest month that has spending.
+      const current = expensesByMonth.find(m => m.month.slice(0, 7) === selectedMonth);
+      if (!current || current.expenses === 0) {
+        const last = [...expensesByMonth].reverse().find(m => m.expenses > 0);
+        if (last) {
+          selectedYear = parseInt(last.month.slice(0, 4));
+          selectedMonthNum = parseInt(last.month.slice(5, 7));
+          selectedMonth = last.month.slice(0, 7);
+        }
+      }
+      await loadMonthCategories(selectedMonth);
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur lors du chargement des statistiques');
@@ -194,8 +226,12 @@
   });
 </script>
 
-<div class="page-header">
+<div class="page-header stats-header">
   <h1 class="page-title">{$t('Statistiques')}</h1>
+  <label class="transfers-toggle">
+    <input type="checkbox" bind:checked={excludeTransfers} onchange={handleTransfersToggle} />
+    {$t('Hors virements')}
+  </label>
 </div>
 
 {#if error}
@@ -228,10 +264,10 @@
         <h3>{$t('Top 10 catégories')}</h3>
         <span class="chart-period">{$t('12 derniers mois')}</span>
       </div>
-      {#if topCategories.length === 0}
+      {#if topLabelled.length === 0}
         <div class="state-empty">{$t('Aucune opération')}</div>
       {:else}
-        <CategoryRanking items={topCategories} format={formatAmount} />
+        <CategoryRanking items={topLabelled} format={formatAmount} />
       {/if}
     </div>
 
@@ -242,7 +278,7 @@
         <div class="month-selector-wrapper">
           <Icon name="calendar" />
           <select bind:value={selectedYear} onchange={handleMonthChange} class="month-select">
-            {#each [2024, 2025, 2026, 2027] as year}
+            {#each years as year}
               <option value={year}>{year}</option>
             {/each}
           </select>
@@ -258,7 +294,7 @@
       {#if monthCategoriesData.length === 0}
         <div class="state-empty">{$t('Aucune transaction pour ce mois')}</div>
       {:else}
-        <CategoryRanking items={monthCategoriesData} format={formatAmount} />
+        <CategoryRanking items={monthLabelled} format={formatAmount} />
       {/if}
     </div>
 
@@ -277,10 +313,10 @@
           </tr>
         </thead>
         <tbody>
-          {#each topCategories as cat}
+          {#each topLabelled as cat}
             <tr>
               <td>
-                <span class="cat-name" style={catDotStyle(cat.name)}>{cat.name}</span>
+                <span class="cat-name" style={cat.uncategorized ? '--dot: var(--text-3)' : catDotStyle(cat.name)}>{cat.name}</span>
               </td>
               <td class="amount-col">{formatAmount(cat.value)}</td>
               <td class="count-col">{cat.count}</td>
@@ -293,6 +329,17 @@
 {/if}
 
 <style>
+  .stats-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+  .transfers-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+
   .error-banner {
     display: flex;
     align-items: center;

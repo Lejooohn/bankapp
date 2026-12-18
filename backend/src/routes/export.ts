@@ -4,6 +4,7 @@ import express from 'express';
 import PDFDocument from 'pdfkit';
 import pool from '../db.js';
 import { checkAccountOwnership, errMsg } from '../lib/shared.js';
+import { exportQuerySchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -13,7 +14,9 @@ const router = express.Router();
 
 router.get('/api/accounts/:id/transactions/export', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { format, from, to, category, search, type } = req.query as Record<string, string>;
+  const query = exportQuerySchema.safeParse(req.query);
+  if (!query.success) return res.status(400).json({ error: query.error.flatten().fieldErrors });
+  const { format, from, to, category, search, type } = query.data;
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });

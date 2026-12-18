@@ -46,6 +46,10 @@ async function assignBudgetColor(accountId: string): Promise<string> {
   return budgetColorForIndex(used.size);
 }
 
+const UPDATABLE_COLUMNS = new Set([
+  'category_id', 'name', 'amount', 'currency', 'period', 'start_date', 'end_date', 'color', 'description', 'is_active',
+]);
+
 export async function getBudgetsByAccount(accountId: string, userId: string): Promise<Budget[]> {
   const result = await pool.query(
     `SELECT b.* FROM budgets b
@@ -99,8 +103,9 @@ export async function updateBudget(
   const values: any[] = [];
   let paramIndex = 1;
 
+  // Column names are written into the SQL: only these can ever reach it, whatever the caller passes.
   for (const [key, value] of Object.entries(data)) {
-    if (value !== undefined) {
+    if (value !== undefined && UPDATABLE_COLUMNS.has(key)) {
       fields.push(`${key} = $${paramIndex}`);
       values.push(value);
       paramIndex++;

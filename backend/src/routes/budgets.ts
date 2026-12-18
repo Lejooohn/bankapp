@@ -14,6 +14,15 @@ import {
 
 const router = express.Router();
 
+// A budget may only point at a category of its own account: the id comes from the client.
+async function categoryInAccount(categoryId: string, accountId: string, userId: string): Promise<boolean> {
+  const result = await pool.query(
+    'SELECT id FROM categories WHERE id = $1 AND account_id = $2 AND user_id = $3',
+    [categoryId, accountId, userId]
+  );
+  return result.rows.length > 0;
+}
+
 // GET /api/accounts/:accountId/budgets - List all budgets for an account
 router.get('/accounts/:accountId/budgets', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
@@ -136,6 +145,10 @@ router.post('/accounts/:accountId/budgets', async (req, res) => {
         return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
       }
       
+      if (parsed.data.category_id && !(await categoryInAccount(parsed.data.category_id, accountId, req.user.id))) {
+        return res.status(400).json({ error: 'Catégorie introuvable' });
+      }
+
       const budget = await createBudget({
         ...parsed.data,
         account_id: accountId,
@@ -172,6 +185,10 @@ router.put('/accounts/:accountId/budgets/:budgetId', async (req, res) => {
         return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
       }
       
+      if (parsed.data.category_id && !(await categoryInAccount(parsed.data.category_id, accountId, req.user.id))) {
+        return res.status(400).json({ error: 'Catégorie introuvable' });
+      }
+
       const budget = await updateBudget(budgetId, parsed.data, req.user.id);
       if (!budget) {
         return res.status(404).json({ error: 'Budget introuvable' });

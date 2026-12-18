@@ -9,9 +9,11 @@ import backupRestoreRoute from './routes/backup-restore.js';
 import budgetsRoute from './routes/budgets.js';
 import { sweepAndEncryptAutoBackups } from './services/backup-auto-encrypt.js';
 import { getWalGap } from './services/wal-monitor.js';
+import { purgeExpiredAuthRows } from './services/auth-cleanup.js';
+import { rotateAccessLog } from './services/access-log.js';
 import { retryUntilSuccess } from './services/retry.js';
 import { getParisDateParts, computeTriggerDate, formatLocalDate } from '@bankapp/shared';
-import { hashTokenForStorage, errMsg } from './lib/shared.js';
+import { hashTokenForStorage, errMsg, tagAccessLogUser } from './lib/shared.js';
 import { securityHeaders, parseTrustProxyHops } from './lib/security-headers.js';
 import { generateNextMonthForAccount, deactivateEndedSchedules } from './services/schedule-generate.js';
 import backupStatusRouter from './routes/backup-status.js';
@@ -26,6 +28,7 @@ import categoriesRouter from './routes/categories.js';
 import rulesRouter from './routes/rules.js';
 import exportRouter from './routes/export.js';
 import statsRouter from './routes/stats.js';
+import projectionRouter from './routes/projection.js';
 
 const app = express();
 
@@ -75,6 +78,23 @@ declare global {
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
+// These routes check the session themselves, ahead of the auth middleware below: name their user for the access log.
+app.use(['/api/auth', '/api/backup/status'], async (req, res, next) => {
+  const header = req.headers.authorization;
+  if (header) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND (s.expires_at IS NULL OR s.expires_at > NOW())',
+        [hashTokenForStorage(header.replace('Bearer ', ''))]
+      );
+      tagAccessLogUser(res, rows[0]?.username);
+    } catch (err) {
+      console.error('[access-log] user lookup failed:', errMsg(err));
+    }
+  }
+  next();
+});
+
 app.use(backupStatusRouter);
 
 app.use(authRouter);
@@ -109,6 +129,7 @@ app.use('/api', async (req, res, next) => {
       );
       if (userResult.rows.length > 0) {
         req.user = userResult.rows[0];
+        tagAccessLogUser(res, req.user!.username);
         return next();
       }
     }
@@ -146,6 +167,7 @@ app.use(rulesRouter);
 app.use(exportRouter);
 
 app.use(statsRouter);
+app.use(projectionRouter);
 
 
 export { app };
@@ -204,6 +226,25 @@ if (process.env.NODE_ENV !== 'test') {
     }
   });
 
+  // Expired sessions, second-factor challenges and trusted devices are refused anyway; this keeps the tables small.
+  cron.schedule('17 * * * *', async () => {
+    try {
+      const removed = await purgeExpiredAuthRows(pool);
+      const total = removed.sessions + removed.mfa_challenges + removed.trusted_devices;
+      if (total > 0) console.log(`[auth-cleanup] removed ${removed.sessions} session(s), ${removed.mfa_challenges} challenge(s), ${removed.trusted_devices} trusted device(s)`);
+    } catch (err) {
+      console.error('[auth-cleanup] failed:', errMsg(err));
+    }
+  });
+
+  cron.schedule('*/10 * * * *', async () => {
+    try {
+      await rotateAccessLog();
+    } catch (err) {
+      console.error('[access-log] rotation failed:', errMsg(err));
+    }
+  });
+
   // Monitor WAL gap every 15 minutes — critical metric for data persistence
   cron.schedule('*/15 * * * *', async () => {
     try {
@@ -232,6 +273,7 @@ if (process.env.NODE_ENV !== 'test') {
   })
     .then(async () => {
       await runDeactivateEndedSchedules();
+      await purgeExpiredAuthRows(pool).catch((err) => console.error('[auth-cleanup] failed:', errMsg(err)));
       app.listen(PORT, '0.0.0.0', () => {
         console.log(`✅ Server running on port ${PORT}`);
 

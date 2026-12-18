@@ -1,12 +1,42 @@
 // Zod request schemas shared across route modules. Validation stays in the route handlers.
 
 import { z } from 'zod';
+import { DATE_ORDERS } from './import-mapped.js';
 import { BACKUP_CATEGORIES, MANUAL_FILENAME_RE } from '../services/backup-files.js';
 
 // Query of the operation list: `since` returns every operation from that day on, whatever the page size.
 export const transactionListQuerySchema = z.object({
   since: z.iso.date('Format de date invalide').optional(),
 });
+
+const columnSchema = z.number().int().min(0).max(199);
+const csvMappingSchema = z.object({
+  date: columnSchema,
+  tiers: columnSchema,
+  details: columnSchema.nullable().default(null),
+  category: columnSchema.nullable().default(null),
+  amount: columnSchema.nullable().default(null),
+  debit: columnSchema.nullable().default(null),
+  credit: columnSchema.nullable().default(null),
+  date_order: z.enum(DATE_ORDERS),
+}).refine(m => (m.amount !== null) !== (m.debit !== null && m.credit !== null), {
+  message: 'Choisissez une colonne montant, ou une colonne débit et une colonne crédit',
+});
+
+// Statement import: the content of the file (OFX or CSV), read by services/import-read.ts.
+export const importCsvSchema = z.object({
+  csv: z.string('CSV requis').min(1, 'CSV requis'),
+  filename: z.string().max(1000).optional(),
+  format: z.enum(['bankperfect', 'csv']).optional(),               // default: recognized from the content
+  mapping: csvMappingSchema.optional(),                            // columns of a CSV, default: the saved ones
+  ofx_account: z.string().regex(/^[0-9a-f]{64}$/).optional(),      // which account of an OFX file
+  preview: z.boolean().default(false),                              // compare only, write nothing
+  include_lines: z.array(z.number().int()).max(100_000).default([]), // import them although they look known
+  exclude_lines: z.array(z.number().int()).max(100_000).default([]), // leave them out although they are new
+});
+
+// Path of an import to undo.
+export const importIdSchema = z.uuid();
 
 // Level of a full dump. Optional for names that only exist in one place (older clients).
 export const backupCategorySchema = z.enum(BACKUP_CATEGORIES).optional();
@@ -165,4 +195,62 @@ export const mfaSetupSchema = z.object({
 export const mfaDisableSchema = z.object({
   password: z.string().min(1),
   code: z.string().min(1).max(32),
+});
+
+// Categories: name, optional colour (#RRGGBB), rename.
+const categoryColorField = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Couleur invalide');
+const categoryIconField = z.string().regex(/^[a-z0-9-]{1,40}$/, 'Icône invalide');
+export const createCategorySchema = z.object({
+  name: z.string().trim().min(1, 'Le nom est requis').max(100),
+  color: categoryColorField.optional(),
+  icon: categoryIconField.optional(),
+});
+export const updateCategorySchema = z.object({
+  newName: z.string().trim().min(1, 'Le nouveau nom est requis').max(100).optional(),
+  color: categoryColorField.nullable().optional(),
+  icon: categoryIconField.nullable().optional(),
+}).refine(v => v.newName !== undefined || v.color !== undefined || v.icon !== undefined, { message: 'Rien à modifier' });
+export const categorySuggestQuerySchema = z.object({
+  tiers: z.string().trim().min(2).max(255),
+});
+
+// ── Request bodies and queries of the account, bulk-operation and export routes ──────────────────────────
+
+// Empty strings are kept as "not given", as the handlers always did (name || null).
+export const patchAccountSchema = z.object({
+  name: z.string().max(255).optional(),
+  bank_name: z.string().max(255).nullable().optional(),
+  description: z.string().max(2000).nullable().optional(),
+});
+
+export const reorderAccountSchema = z.object({ direction: z.enum(['up', 'down']) });
+
+const isoDate = z.iso.date('Format de date invalide');
+
+export const deleteRangeSchema = z.object({ start: isoDate, end: isoDate });
+
+// Operation ids of a bulk action: the ids the user selected (an account can hold several thousand operations).
+export const transactionIdsSchema = z.object({
+  ids: z.array(z.string().uuid('Identifiant invalide')).min(1).max(20000),
+});
+
+export const categorizeBulkSchema = transactionIdsSchema.extend({
+  category: z.string().max(255).nullable().optional(),
+});
+
+// The export modal sends empty strings for filters that are not set.
+const optionalDate = z.union([isoDate, z.literal('')]).optional();
+export const exportQuerySchema = z.object({
+  format: z.enum(['csv', 'pdf']),
+  from: optionalDate,
+  to: optionalDate,
+  category: z.string().max(255).optional(),
+  search: z.string().max(255).optional(),
+  type: z.string().max(255).optional(),
+});
+
+export const accessLogQuerySchema = z.object({
+  q: z.string().max(200).optional(),
+  errors: z.enum(['1']).optional(),
+  limit: z.coerce.number().int().min(1).max(2000).default(500),
 });

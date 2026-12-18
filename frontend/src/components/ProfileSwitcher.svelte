@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import AboutModal from './AboutModal.svelte';
+  import AccessLogModal from './AccessLogModal.svelte';
   import MfaSettingsModal from './MfaSettingsModal.svelte';
   import { stopPropagation } from '../lib/events';
   import { onMount } from 'svelte';
@@ -15,6 +16,7 @@
 
   let showManageModal = $state(false);
   let showAboutModal = $state(false);
+  let showAccessLog = $state(false);
   let showCreateModal = $state(false);
   let showPasswordModal = $state(false);
   let showMfaModal = $state(false);
@@ -242,6 +244,12 @@
               </svg>
               {$t('Gérer les utilisateurs')}
             </button>
+            <button class="action-item add-profile" onclick={() => { showManageModal = false; showAccessLog = true; }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              {$t("Journal d'accès")}
+            </button>
           {/if}
           <button class="action-item password-change" onclick={() => { showManageModal = false; showPasswordModal = true; }}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -283,6 +291,10 @@
 
   {#if showAboutModal}
     <AboutModal onclose={() => (showAboutModal = false)} />
+  {/if}
+
+  {#if showAccessLog}
+    <AccessLogModal onclose={() => (showAccessLog = false)} />
   {/if}
 
   {#if showCreateModal}

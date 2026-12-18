@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   getEasterDate, isFrenchHoliday, isBusinessDay, getNextBusinessDay, shiftToBusinessDay,
   countPeriodicOccurrences, computeNextScheduleDate, nextOccurrenceDate, computeTriggerDate,
-  scheduleTxAmount, parseLocalDate, formatLocalDate, addMonths, occurrenceRank, nextMonthScheduleTotals, schedulePayments,
+  scheduleTxAmount, parseLocalDate, formatLocalDate, addMonths, occurrenceRank, nextMonthScheduleTotals, schedulePayments, scheduleDueInMonth,
 } from '../src/index.js';
 
 const d = (y: number, m: number, day: number) => new Date(y, m - 1, day);
@@ -220,5 +220,31 @@ describe('schedulePayments', () => {
 
   it('without a next date, counts from today', () => {
     expect(schedulePayments({ ...s, next_schedule_date: null }, today)!.remaining).toBe(4);
+  });
+});
+
+describe('scheduleDueInMonth', () => {
+  const base = { day_of_month: 15, frequency: 'MONTHLY', start_date: '2026-08-01', skip_weekends: false, end_date: null as string | null };
+
+  it('finds the monthly occurrence, and nothing before the start', () => {
+    expect(formatLocalDate(scheduleDueInMonth(base, d(2026, 12, 1))!)).toBe('2026-12-15');
+    expect(scheduleDueInMonth(base, d(2026, 7, 1))).toBeNull();
+  });
+
+  it('follows the frequency from the start month', () => {
+    const q = { ...base, frequency: 'QUARTERLY', start_date: '2026-02-01' };
+    expect(scheduleDueInMonth(q, d(2026, 5, 1))).not.toBeNull();
+    expect(scheduleDueInMonth(q, d(2026, 6, 1))).toBeNull();
+    expect(scheduleDueInMonth(q, d(2026, 8, 1))).not.toBeNull();
+  });
+
+  it('stops after end_date', () => {
+    const e = { ...base, end_date: '2026-10-31' };
+    expect(scheduleDueInMonth(e, d(2026, 10, 1))).not.toBeNull();
+    expect(scheduleDueInMonth(e, d(2026, 11, 1))).toBeNull();
+  });
+
+  it('clamps the day to the end of a short month', () => {
+    expect(formatLocalDate(scheduleDueInMonth({ ...base, day_of_month: 31 }, d(2027, 2, 1))!)).toBe('2027-02-28');
   });
 });

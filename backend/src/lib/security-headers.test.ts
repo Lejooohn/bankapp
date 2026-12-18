@@ -28,6 +28,7 @@ describe('securityHeaders middleware', () => {
       const res = await fetch(`${base}/x`);
       expect(res.headers.get('x-content-type-options')).toBe('nosniff');
       expect(res.headers.get('x-frame-options')).toBe('DENY');
+      expect(res.headers.get('cache-control')).toBe('no-store');
     });
   });
 });

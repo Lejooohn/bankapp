@@ -8,7 +8,7 @@
   import ConfirmModal from './ConfirmModal.svelte';
   import Icon from './Icon.svelte';
   import RuleModal from './RuleModal.svelte';
-  import { catDotStyle } from '../utils/categoryColor.js';
+  import { catDotStyle } from '../utils/categoryColor.svelte.js';
 
   let { account, categories = [] } = $props();
 

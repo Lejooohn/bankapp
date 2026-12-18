@@ -1,254 +1,161 @@
 <script lang="ts">
-  
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import ApexCharts from 'apexcharts';
   import { t, lang } from '../lib/i18n.ts';
-  import { api } from '../lib/api.js';
+  import { api, subscribeToEvents } from '../lib/api.js';
+  import { theme } from '../lib/theme.ts';
 
   let { account } = $props();
 
-  const CREDIT_TYPES = new Set(['Versement', 'Virement reçu', 'Dépôt de chèque']);
-  const PAST_MONTHS = 6;
-  const FUTURE_MONTHS = 6;
-  const TODAY_INDEX = PAST_MONTHS - 1;
+  // The figures come from the server (one rule for the schedules, no double counting).
+  // This component only draws them.
+  interface Month {
+    month: string;               // YYYY-MM-01
+    kind: 'past' | 'current' | 'projected';
+    revenue: number;
+    expense: number;
+    balance: number;
+    estimatedRevenue: number;
+    estimatedExpense: number;
+  }
 
-  let currentBalance = 0;
-  let schedules = [];
-  let months = $state([]);
-  let hasData = $state(false);
+  let months: Month[] = $state([]);
+  let lowest: { month: string; balance: number } | null = $state(null);
   let loading = $state(true);
   let error = $state('');
-  let lastAccountId = $state(null);
-  let currentLoadId = 0;
-  let chartProjection: ApexCharts;
+  let includeVariable = $state(false);
+  let lastAccountId: string | null = null;
+  let loadId = 0;
+  let chart: ApexCharts | undefined;
+  let unsubscribeEvents: (() => void) | undefined;
 
-
-  function monthKey(date: Date) {
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
-  }
+  const locale = () => ($lang === 'fr' ? 'fr-FR' : 'en-US');
+  const toDate = (key: string) => new Date(parseInt(key.slice(0, 4)), parseInt(key.slice(5, 7)) - 1, 1);
 
   async function loadData() {
-    const thisLoadId = ++currentLoadId;
-
+    const id = ++loadId;
     try {
-      loading = true;
+      const data = await api.get(`/api/accounts/${account.id}/projection${includeVariable ? '?variable=1' : ''}`);
+      if (id !== loadId) return;
+      months = data.months;
+      lowest = data.lowest;
       error = '';
-      const [summary, schedulesData, balanceHistory, expensesByMonth] = await Promise.all([
-        api.get(`/api/accounts/${account.id}/summary`),
-        api.get(`/api/accounts/${account.id}/schedules`),
-        api.get(`/api/accounts/${account.id}/stats/balance-history`),
-        api.get(`/api/accounts/${account.id}/stats/expenses-by-month`)
-      ]);
-
-      if (thisLoadId !== currentLoadId) return;
-
-      currentBalance = summary.total || 0;
-      schedules = schedulesData;
-      hasData = schedulesData.length > 0 || balanceHistory.length > 0;
-      months = buildTimeline(balanceHistory, expensesByMonth);
     } catch (e) {
+      if (id !== loadId) return;
       console.error('Error loading projection data:', e);
       error = e.message || $t('Erreur lors du chargement de la projection');
+    } finally {
+      if (id === loadId) loading = false;
     }
-    if (thisLoadId === currentLoadId) {
-      loading = false;
-      await tick();
-      if (hasData) {
-        renderChart();
-      }
-    }
-  }
-
-  function buildTimeline(balanceHistory: any[], expensesByMonth: any[]) {
-    const today = new Date();
-    const balanceByMonth = new Map(balanceHistory.map((r: any) => [r.month, r.balance]));
-    const flowByMonth = new Map(expensesByMonth.map((r: any) => [r.month, r]));
-
-    const timeline = [];
-    let lastKnownBalance = balanceHistory.length ? balanceHistory[0].balance : currentBalance;
-
-    // i = 0 is the current month (included as "real" since it's in progress)
-    for (let i = PAST_MONTHS - 1; i >= 0; i--) {
-      const monthDate = new Date(today.getFullYear(), today.getMonth() - i, 1);
-      const key = monthKey(monthDate);
-      const flow = flowByMonth.get(key);
-      const balance = i === 0 ? currentBalance : (balanceByMonth.has(key) ? balanceByMonth.get(key) : lastKnownBalance);
-      lastKnownBalance = balance;
-
-      timeline.push({
-        month: monthDate,
-        revenue: flow?.income || 0,
-        expense: flow?.expenses || 0,
-        balance,
-        real: true
-      });
-    }
-
-    let balance = currentBalance;
-    for (let i = 1; i <= FUTURE_MONTHS; i++) {
-      const monthDate = new Date(today.getFullYear(), today.getMonth() + i, 1);
-      const year = monthDate.getFullYear();
-      const month = monthDate.getMonth();
-
-      let revenue = 0;
-      let expense = 0;
-
-      schedules.forEach(s => {
-        if (scheduleOccursInMonth(s, year, month)) {
-          const amount = parseFloat(s.amount?.toString().replace(',', '.') || '0') || 0;
-          const isExpense = !CREDIT_TYPES.has(s.transaction_type);
-          if (isExpense) expense += amount; else revenue += amount;
-        }
-      });
-
-      balance = balance + revenue - expense;
-
-      timeline.push({ month: monthDate, revenue, expense, balance, real: false });
-    }
-
-    return timeline;
   }
 
   function formatAmount(amount: number) {
-    return new Intl.NumberFormat(($lang === 'fr' ? 'fr-FR' : 'en-US'), {
-      style: 'currency',
-      currency: 'EUR'
-    }).format(amount);
+    return new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }).format(amount);
   }
-
-  function getFrequencyMonthInterval(frequency: string): number {
-    switch (frequency?.toUpperCase()) {
-      case 'MONTHLY': return 1;
-      case 'QUARTERLY': return 3;
-      case 'BIANNUAL': return 6;
-      case 'ANNUAL': return 12;
-      default: return 1;
-    }
+  // Axis ticks: whole euros, the tooltip and the table carry the cents.
+  function formatAxis(value: number) {
+    return new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(value);
   }
+  const signed = (v: number, sign: string) => (v > 0 ? sign + formatAmount(v) : '—');
+  const net = (m: Month) => m.revenue - m.expense;
 
-  function scheduleOccursInMonth(schedule: any, year: number, month: number): boolean {
-    if (!schedule.start_date) return false;
+  const formatMonthYear = (key: string) => toDate(key).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
+  const formatMonthShort = (key: string) => toDate(key).toLocaleDateString(locale(), { month: 'short', year: '2-digit' });
 
-    const startDate = new Date(schedule.start_date);
-    const monthStart = new Date(year, month, 1);
-    const monthEnd = new Date(year, month + 1, 0);
-
-    const isActive = !schedule.end_date || new Date(schedule.end_date) >= monthStart;
-    if (!isActive || startDate > monthEnd) return false;
-
-    const monthsFromStart = (year - startDate.getFullYear()) * 12 + (month - startDate.getMonth());
-    const interval = getFrequencyMonthInterval(schedule.frequency);
-
-    return monthsFromStart >= 0 && monthsFromStart % interval === 0;
-  }
-
-  function formatMonthYear(date: Date) {
-    return date.toLocaleDateString(($lang === 'fr' ? 'fr-FR' : 'en-US'), {
-      month: 'long',
-      year: 'numeric'
-    });
-  }
-
-  function formatMonthShort(date: Date) {
-    return date.toLocaleDateString(($lang === 'fr' ? 'fr-FR' : 'en-US'), {
-      month: 'short',
-      year: '2-digit'
-    });
-  }
+  const todayIndex = $derived(months.findIndex(m => m.kind === 'current'));
 
   function renderChart() {
-    try {
-      if (chartProjection) {
-        chartProjection.destroy();
-        chartProjection = undefined;
-      }
+    chart?.destroy();
+    chart = undefined;
 
-      if (!months.length) return;
-      
-      // Check if chart element exists in DOM
-      const chartEl = document.querySelector('#chart-projection');
-      if (!chartEl) return;
+    const el = document.querySelector<HTMLElement>('#chart-projection');
+    if (!el || months.length === 0 || todayIndex < 0) return;
 
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const css = getComputedStyle(document.documentElement);
     const token = (name: string) => css.getPropertyValue(name).trim();
-    const textColor = token('--text-3');
-    const gridColor = token('--border');
+    const labels = { colors: token('--text-3'), fontSize: '12px', fontFamily: token('--font-mono') };
     const realColor = token('--chart-accent');
     const projectedColor = token('--acct-investment');
 
-    const round = (v: number) => Math.round(v * 100) / 100;
-    const realData = months.map((m, idx) => idx <= TODAY_INDEX ? round(m.balance) : null);
-    const projectedData = months.map((m, idx) => idx >= TODAY_INDEX ? round(m.balance) : null);
+    // The two series share the current month so the line is continuous.
+    const realData = months.map((m, i) => (i <= todayIndex ? m.balance : null));
+    const projectedData = months.map((m, i) => (i >= todayIndex ? m.balance : null));
 
-    chartProjection = new ApexCharts(document.querySelector('#chart-projection'), {
+    chart = new ApexCharts(el, {
       series: [
         { name: $t('Réel'), data: realData },
         { name: $t('Projeté'), data: projectedData }
       ],
-      chart: { type: 'area', height: 280, toolbar: { show: false } },
+      chart: { type: 'area', height: 280, fontFamily: token('--font-ui'), toolbar: { show: false }, zoom: { enabled: false }, animations: { enabled: false } },
       colors: [realColor, projectedColor],
       stroke: { curve: 'smooth', width: [2.5, 2.5], dashArray: [0, 6] },
-      fill: {
-        type: 'gradient',
-        gradient: { shadeIntensity: 1, opacityFrom: [0.35, 0.12], opacityTo: 0, stops: [0, 90, 100] }
-      },
+      fill: { type: 'gradient', gradient: { shadeIntensity: 1, opacityFrom: [0.35, 0.12], opacityTo: 0, stops: [0, 90, 100] } },
       markers: { size: 3, strokeWidth: 0, colors: [realColor, projectedColor] },
       dataLabels: { enabled: false },
       xaxis: {
         categories: months.map(m => formatMonthShort(m.month)),
-        labels: { style: { colors: textColor, fontSize: '12px' } },
-        axisBorder: { color: gridColor },
-        axisTicks: { color: gridColor }
+        labels: { style: labels, rotate: 0, hideOverlappingLabels: true },
+        axisBorder: { color: token('--border') },
+        axisTicks: { show: false },
+        crosshairs: { show: false }
       },
-      yaxis: {
-        labels: {
-          style: { colors: textColor, fontSize: '12px' },
-          formatter: (val: number) => formatAmount(val)
-        }
-      },
-      grid: { borderColor: gridColor, strokeDashArray: 3 },
+      yaxis: { labels: { style: labels, formatter: formatAxis } },
+      grid: { borderColor: token('--border'), strokeDashArray: 0 },
       annotations: {
         xaxis: [{
-          x: formatMonthShort(months[TODAY_INDEX].month),
-          borderColor: textColor,
+          x: formatMonthShort(months[todayIndex].month),
+          borderColor: token('--text-3'),
           strokeDashArray: 4,
-          label: {
-            text: $t('Aujourd\'hui'),
-            style: { color: textColor, background: 'transparent', fontSize: '11px' },
-            orientation: 'horizontal'
-          }
+          label: { text: $t('Aujourd\'hui'), style: { color: token('--text-3'), background: 'transparent', fontSize: '11px' }, orientation: 'horizontal' }
         }]
       },
-      legend: { show: true, fontSize: '12px', labels: { colors: textColor } },
-      tooltip: {
-        theme: isDark ? 'dark' : 'light',
-        y: { formatter: (val: number) => formatAmount(val) }
-      }
+      legend: { position: 'top', horizontalAlign: 'left', fontSize: '13px', labels: { colors: token('--text-2') }, markers: { size: 5, shape: 'circle', strokeWidth: 0, offsetX: -4 }, itemMargin: { horizontal: 12 } },
+      tooltip: { theme: $theme, y: { formatter: (val: number) => formatAmount(val) } },
+      responsive: [{ breakpoint: 640, options: { chart: { height: 240 }, xaxis: { labels: { rotate: -45, rotateAlways: true } } } }]
     });
-    chartProjection.render();
-    } catch (err) {
-      console.error('Error rendering projection chart:', err);
-    }
+    chart.render();
   }
 
-  onDestroy(() => {
-    chartProjection?.destroy();
+  // Colors and labels are read when the chart is drawn: a theme or language change redraws it.
+  $effect(() => {
+    $theme; $lang; months; loading;
+    untrack(() => { if (!loading) tick().then(renderChart); });
   });
+
+  // A new account, or the toggle, reloads; the chart follows through `months`.
   $effect.pre(() => {
     const id = account?.id;
+    const variable = includeVariable;
     untrack(() => {
-      if (id && id !== lastAccountId) {
-        lastAccountId = id;
-        loadData();
-      }
+      if (!id) return;
+      if (id !== lastAccountId) loading = true;
+      lastAccountId = id;
+      void variable;
+      loadData();
     });
+  });
+
+  onMount(() => {
+    unsubscribeEvents = subscribeToEvents((event) => {
+      if (event.type === 'transactions-changed' && event.accountId === account.id) loadData();
+    });
+  });
+
+  onDestroy(() => {
+    unsubscribeEvents?.();
+    chart?.destroy();
   });
 </script>
 
-<div class="page-header">
-  <h1 class="page-title">{$t('Solde prévisionnel')}</h1>
-  <p class="page-meta">{$t('6 derniers mois et 6 prochains mois')}</p>
+<div class="page-header head">
+  <div>
+    <h1 class="page-title">{$t('Solde prévisionnel')}</h1>
+    <p class="page-meta">{$t('6 derniers mois et 6 prochains mois')}</p>
+  </div>
+  <label class="variable-toggle" title={$t('Moyenne des 3 derniers mois des opérations qui ne viennent pas d\'une échéance')}>
+    <input type="checkbox" bind:checked={includeVariable} />
+    {$t('Inclure les dépenses courantes')}
+  </label>
 </div>
 
 {#if error}
@@ -260,185 +167,176 @@
 
 {#if loading}
   <div class="state-loading">{$t('Chargement des données financières…')}</div>
-{:else if !hasData}
-  <div class="state-empty">{$t('Aucune transaction ou échéance disponible pour générer une projection.')}</div>
+{:else if months.length === 0}
+  {#if !error}
+    <div class="state-empty">{$t('Aucune transaction ou échéance disponible pour générer une projection.')}</div>
+  {/if}
 {:else}
   <div class="chart-container">
     <div class="chart-header">
       <h3>{$t('Évolution du solde')}</h3>
+      {#if lowest}
+        <span class="lowest" class:negative={lowest.balance < 0}>
+          {$t('Solde le plus bas prévu')} : <strong>{formatAmount(lowest.balance)}</strong> · {formatMonthYear(lowest.month)}
+        </span>
+      {/if}
     </div>
     <div id="chart-projection"></div>
   </div>
 
-  <div class="table-container">
-    <h3>{$t('Détail mensuel')}</h3>
-    <table class="categories-table">
-      <thead>
-        <tr>
-          <th>{$t('Mois')}</th>
-          <th class="amount-col">{$t('Revenus')}</th>
-          <th class="amount-col">{$t('Dépenses')}</th>
-          <th class="amount-col">{$t('Solde')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each months as m, idx}
-          <tr class:current-row={idx === TODAY_INDEX}>
-            <td>
-              {formatMonthYear(m.month)}
-              <span class="type-tag" class:real={m.real}>{m.real ? $t('Réel') : $t('Projeté')}</span>
-              {#if idx === TODAY_INDEX}
-                <span class="current-tag">{$t('Mois en cours')}</span>
-              {/if}
-            </td>
-            <td class="amount-col credit-text">{m.revenue > 0 ? '+' + formatAmount(m.revenue) : '—'}</td>
-            <td class="amount-col debit-text">{m.expense > 0 ? '−' + formatAmount(m.expense) : '—'}</td>
-            <td class="amount-col balance-cell" class:credit-text={m.balance >= 0} class:debit-text={m.balance < 0}>
-              {formatAmount(m.balance)}
-            </td>
+  <div class="chart-container">
+    <div class="chart-header">
+      <h3>{$t('Détail mensuel')}</h3>
+    </div>
+    <div class="table-scroll">
+      <table class="categories-table">
+        <thead>
+          <tr>
+            <th>{$t('Mois')}</th>
+            <th class="amount-col">{$t('Revenus')}</th>
+            <th class="amount-col">{$t('Dépenses')}</th>
+            <th class="amount-col">{$t('Net')}</th>
+            <th class="amount-col">{$t('Solde')}</th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {#each months as m}
+            <tr class:current-row={m.kind === 'current'}>
+              <td>
+                {formatMonthYear(m.month)}
+                {#if m.kind === 'current'}
+                  <span class="current-tag">{$t('Mois en cours')}</span>
+                {:else}
+                  <span class="type-tag" class:real={m.kind === 'past'}>{m.kind === 'past' ? $t('Réel') : $t('Projeté')}</span>
+                {/if}
+              </td>
+              <td class="amount-col credit-text">
+                {signed(m.revenue, '+')}
+                {#if m.estimatedRevenue > 0}<span class="estimated">{$t('dont estimé')} {formatAmount(m.estimatedRevenue)}</span>{/if}
+              </td>
+              <td class="amount-col debit-text">
+                {signed(m.expense, '−')}
+                {#if m.estimatedExpense > 0}<span class="estimated">{$t('dont estimé')} {formatAmount(m.estimatedExpense)}</span>{/if}
+              </td>
+              <td class="amount-col" class:credit-text={net(m) > 0} class:debit-text={net(m) < 0}>
+                {net(m) === 0 ? '—' : (net(m) > 0 ? '+' : '−') + formatAmount(Math.abs(net(m)))}
+              </td>
+              <td class="amount-col balance-cell" class:credit-text={m.balance >= 0} class:debit-text={m.balance < 0}>
+                {formatAmount(m.balance)}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   </div>
-
-  <div class="disclaimer">{$t('Les mois futurs sont estimés à partir des échéances actives. Les montants sont indicatifs.')}</div>
+  <div class="disclaimer">{$t('Les mois à venir combinent les échéances actives, les opérations déjà datées et, si l\'option est cochée, une estimation des dépenses courantes. Les montants sont indicatifs.')}</div>
 {/if}
 
 <style>
-  .page-header {
-    margin-bottom: 24px;
-  }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
 
-  .page-title {
-    font-family: var(--font-ui);
-    font-size: 22px;
-    font-weight: 700;
-    color: var(--text-1);
-    letter-spacing: -0.4px;
-  }
-
-  .page-meta {
-    font-size: 12.5px;
+  .variable-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
     color: var(--text-2);
-    margin-top: 3px;
+    cursor: pointer;
   }
 
-  .chart-container,
-  .table-container {
-    background: var(--card);
-    border-radius: 10px;
+  .error-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 16px;
+  }
+  .error-banner-close {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 4px;
+    flex-shrink: 0;
+  }
+
+  .chart-container {
+    min-width: 0;
     padding: 16px;
+    margin-bottom: 16px;
+    background: var(--card);
     border: 1px solid var(--border);
-    margin-bottom: 24px;
+    border-radius: 12px;
   }
-
   .chart-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 16px;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-height: 32px;
+    margin-bottom: 12px;
   }
+  h3 { margin: 0; font-size: 16px; font-weight: 500; color: var(--text-1); }
 
-  .chart-container h3,
-  .table-container h3 {
-    margin: 0 0 16px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-1);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
+  .lowest { font-size: 13px; color: var(--text-3); }
+  .lowest strong { font-family: var(--font-mono); font-weight: 500; color: var(--text-1); }
+  .lowest.negative, .lowest.negative strong { color: var(--debit); }
 
-  .chart-header h3 {
-    margin: 0;
-  }
-
-  .categories-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-    font-family: var(--font-ui);
-  }
-
-  .categories-table thead {
-    background: var(--surface);
-  }
-
+  .table-scroll { overflow-x: auto; }
+  .categories-table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .categories-table th {
-    padding: 10px 12px;
+    height: 36px;
+    padding: 0 8px;
     text-align: left;
-    font-weight: 600;
-    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
     border-bottom: 1px solid var(--border);
+    white-space: nowrap;
   }
-
-  .categories-table th.amount-col {
-    text-align: right;
-  }
-
   .categories-table td {
-    padding: 10px 12px;
+    height: 40px;
+    padding: 4px 8px;
     border-bottom: 1px solid var(--border);
     color: var(--text-1);
+    white-space: nowrap;
   }
+  .categories-table tbody tr:last-child td { border-bottom: none; }
+  .categories-table th.amount-col { text-align: right; }
+  .amount-col { text-align: right; font-family: var(--font-mono); }
+  .categories-table td.credit-text { color: var(--credit); }
+  .categories-table td.debit-text { color: var(--debit); }
+  .balance-cell { font-weight: 500; }
 
-  .categories-table tr:last-child td {
-    border-bottom: none;
-  }
-
-  .amount-col {
-    text-align: right;
-    font-family: var(--font-mono);
-  }
-
-  .categories-table td.credit-text {
-    color: var(--credit);
-  }
-
-  .categories-table td.debit-text {
-    color: var(--debit);
-  }
-
-  .balance-cell {
-    font-weight: 600;
-  }
-
-  .type-tag {
-    display: inline-block;
-    margin-left: 8px;
-    font-size: 10px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .estimated {
+    display: block;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    line-height: 1.2;
     color: var(--text-3);
   }
 
-  .type-tag.real {
-    color: var(--text-2);
+  .type-tag {
+    margin-left: 8px;
+    font-size: 11px;
+    color: var(--text-3);
   }
+  .type-tag.real { color: var(--text-2); }
 
-  .current-row {
-    background: var(--cobalt-light);
-  }
-
-  .current-row td:first-child {
-    border-left: 3px solid var(--cobalt);
-    padding-left: 9px;
-    font-weight: 600;
-  }
-
+  .current-row { background: var(--cobalt-light); }
+  .current-row td:first-child { border-left: 3px solid var(--cobalt); padding-left: 5px; font-weight: 600; }
   .current-tag {
     display: inline-block;
     margin-left: 8px;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: 600;
     color: var(--cobalt);
     background: var(--cobalt-dim);
-    padding: 2px 7px;
     border-radius: 10px;
   }
 
@@ -449,30 +347,5 @@
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 8px;
-  }
-
-  .error-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    background: var(--danger-bg);
-    border: 1px solid rgba(220,38,38,0.25);
-    border-radius: 7px;
-    padding: 10px 12px;
-    font-size: 13px;
-    color: var(--debit);
-    margin-bottom: 16px;
-  }
-
-  .error-banner-close {
-    background: none;
-    border: none;
-    color: var(--debit);
-    cursor: pointer;
-    font-size: 16px;
-    line-height: 1;
-    padding: 0 2px;
-    flex-shrink: 0;
   }
 </style>

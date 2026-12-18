@@ -1,7 +1,7 @@
 <script lang="ts">
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
-  import { catStyle } from '../utils/categoryColor.js';
+  import { catStyle } from '../utils/categoryColor.svelte.js';
   import { lang, t } from '../lib/i18n.ts';
   import CategorySelect from './CategorySelect.svelte';
   import ModeSelect from './ModeSelect.svelte';
@@ -101,7 +101,7 @@
     </div>
     <div class="field">
       <label for="new-tx-category">{$t('Catégorie')} ({$t('optionnel')})</label>
-      <CategorySelect id="new-tx-category" bind:value={category} categories={localCategories} label={$t('Aucune')} />
+      <CategorySelect id="new-tx-category" bind:value={category} categories={localCategories} label={$t('Aucune')} accountId={account.id} suggestFor={tiers} />
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick={() => dispatch('close')}>{$t('Annuler')}</button>

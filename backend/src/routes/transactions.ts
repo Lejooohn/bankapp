@@ -4,7 +4,7 @@ import express from 'express';
 import pool from '../db.js';
 import { broadcastTransactionsChanged } from './events.js';
 import { errMsg, normalizeString, checkAccountOwnership, isSavingsAccount } from '../lib/shared.js';
-import { transactionListQuerySchema, transactionSchema, transferSchema, patchTransactionSchema } from '../lib/schemas.js';
+import { transactionListQuerySchema, transactionSchema, transferSchema, patchTransactionSchema, deleteRangeSchema, transactionIdsSchema, categorizeBulkSchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -319,8 +319,9 @@ router.delete('/api/accounts/:id/transactions/delete-range', async (req, res) =>
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    const { start, end } = req.body;
-    if (!start || !end) return res.status(400).json({ error: 'start and end dates required' });
+    const range = deleteRangeSchema.safeParse(req.body);
+    if (!range.success) return res.status(400).json({ error: range.error.flatten().fieldErrors });
+    const { start, end } = range.data;
     await pool.query(
       'UPDATE transactions SET deleted_at = NOW() WHERE account_id = $1 AND date >= $2 AND date <= $3 AND is_locked IS NOT TRUE',
       [req.params.id, start, end]
@@ -375,8 +376,9 @@ router.patch('/api/transactions/:id/restore', async (req, res) => {
 
 router.post('/api/accounts/:id/transactions/restore-bulk', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: 'ids required' });
+  const parsedIds = transactionIdsSchema.safeParse(req.body);
+  if (!parsedIds.success) return res.status(400).json({ error: parsedIds.error.flatten().fieldErrors });
+  const { ids } = parsedIds.data;
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -406,8 +408,9 @@ router.delete('/api/accounts/:id/transactions/trash', async (req, res) => {
 
 router.post('/api/accounts/:id/transactions/delete-bulk', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: 'ids required' });
+  const parsedIds = transactionIdsSchema.safeParse(req.body);
+  if (!parsedIds.success) return res.status(400).json({ error: parsedIds.error.flatten().fieldErrors });
+  const { ids } = parsedIds.data;
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -423,8 +426,9 @@ router.post('/api/accounts/:id/transactions/delete-bulk', async (req, res) => {
 
 router.post('/api/accounts/:id/transactions/categorize-bulk', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { ids, category } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: 'ids required' });
+  const parsedBulk = categorizeBulkSchema.safeParse(req.body);
+  if (!parsedBulk.success) return res.status(400).json({ error: parsedBulk.error.flatten().fieldErrors });
+  const { ids, category } = parsedBulk.data;
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });

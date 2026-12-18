@@ -4,7 +4,7 @@ import express from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import pool from '../db.js';
-import { checkRateLimit, isRateLimited, recordFailedAttempt, clearRateLimit, hashTokenForStorage, generateToken, errMsg } from '../lib/shared.js';
+import { checkRateLimit, isRateLimited, recordFailedAttempt, clearRateLimit, hashTokenForStorage, generateToken, errMsg, tagAccessLogUser, rateLimitClient, refundAttempt, rateLimitMap } from '../lib/shared.js';
 import { loginSchema, passwordSchema, registerSchema, themeScheduleSchema, mfaVerifySchema, mfaDisableSchema, mfaSetupSchema } from '../lib/schemas.js';
 import { generateSecret, verifyTotp, base32Encode, otpauthUri } from '../services/totp.js';
 import {
@@ -23,46 +23,74 @@ const LOGIN_WINDOW_MS = 30 * 60 * 1000;
 // Failed passwords allowed per (client IP, username) pair. The key includes the IP, so a
 // client can only lock itself out; it never locks the account for other clients.
 const LOGIN_PAIR_MAX_FAILURES = 5;
+// Failed logins allowed per client network (an IPv6 /64 counts as one client), whatever the usernames.
+// Only failures count: a successful sign-in never uses up the budget of a shared address.
+const LOGIN_IP_MAX_FAILURES = 5;
 // Failed second-factor codes per user (across challenges) before that user's checks pause.
 const MFA_USER_MAX_FAILURES = 10;
+
+// Who may register: anyone while the instance has no user (the bootstrap), then admins only. Returns the
+// refusal to send, or null when allowed. Runs on the pool for the cheap check and again on the locked
+// client, so a request that was allowed a moment ago cannot slip through a race.
+async function registrationRefusal(
+  db: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> },
+  authorization: string | undefined
+): Promise<{ status: number; error: string } | null> {
+  const hasUsers = (await db.query('SELECT COUNT(*)::int AS count FROM users')).rows[0].count > 0;
+  if (!hasUsers) return null;
+  if (!authorization) return { status: 401, error: 'Non autorisé' };
+
+  const sessionResult = await db.query(
+    'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
+    [hashTokenForStorage(authorization.replace('Bearer ', ''))]
+  );
+  if (sessionResult.rows.length === 0) return { status: 401, error: 'Non autorisé' };
+
+  const requesterResult = await db.query('SELECT role FROM users WHERE id = $1', [sessionResult.rows[0].user_id]);
+  if (requesterResult.rows.length === 0 || requesterResult.rows[0].role !== 'admin') {
+    return { status: 403, error: 'Seul un administrateur peut créer un compte' };
+  }
+  return null;
+}
 
 // POST /api/auth/register - Register new user (admin-only, except initial bootstrap when no users exist)
 router.post('/api/auth/register', async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
 
+  // Cheap refusal first: an anonymous caller must not cost a bcrypt hash, a connection or the lock below.
   try {
-    const countResult = await pool.query('SELECT COUNT(*)::int AS count FROM users');
-    const hasUsers = countResult.rows[0].count > 0;
-
-    if (hasUsers) {
-      const header = req.headers.authorization;
-      if (!header) return res.status(401).json({ error: 'Non autorisé' });
-
-      const token = header.replace('Bearer ', '');
-      const tokenHash = hashTokenForStorage(token);
-      const sessionResult = await pool.query(
-        'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-        [tokenHash]
-      );
-      if (sessionResult.rows.length === 0) return res.status(401).json({ error: 'Non autorisé' });
-
-      const requesterResult = await pool.query('SELECT role FROM users WHERE id = $1', [sessionResult.rows[0].user_id]);
-      if (requesterResult.rows.length === 0 || requesterResult.rows[0].role !== 'admin') {
-        return res.status(403).json({ error: 'Seul un administrateur peut créer un compte' });
-      }
-    }
+    const refusal = await registrationRefusal(pool, req.headers.authorization);
+    if (refusal) return res.status(refusal.status).json({ error: refusal.error });
   } catch (err: any) {
     return res.status(500).json({ error: errMsg(err) });
   }
 
   const { username, password, email } = parsed.data;
+  // Hashed before the lock is taken: bcrypt is slow and must not hold other registrations up.
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const client = await pool.connect();
   try {
-    const passwordHash = await bcrypt.hash(password, 10);
-    const result = await pool.query(
-      'INSERT INTO users (username, password_hash, email) VALUES ($1, $2, $3) RETURNING id, username, email',
+    await client.query('BEGIN');
+    // One registration at a time: without this, two requests on an empty instance both see "no user yet",
+    // pass the unauthenticated bootstrap and both become admin.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('bankapp-register'))");
+
+    const refusal = await registrationRefusal(client, req.headers.authorization);
+    if (refusal) {
+      await client.query('ROLLBACK');
+      return res.status(refusal.status).json({ error: refusal.error });
+    }
+
+    const result = await client.query(
+      // The first account of an empty instance is its admin (registration is closed to anyone else after it).
+      `INSERT INTO users (username, password_hash, email, role)
+       VALUES ($1, $2, $3, CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'admin' ELSE 'user' END)
+       RETURNING id, username, email`,
       [username, passwordHash, email || null]
     );
+    await client.query('COMMIT');
 
     if (result.rows.length === 0) {
       return res.status(500).json({ error: 'Failed to create user' });
@@ -79,10 +107,13 @@ router.post('/api/auth/register', async (req, res) => {
 
     res.json({ user, token });
   } catch (err: any) {
+    await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') { // Unique constraint violation
       return res.status(400).json({ error: 'Username already exists' });
     }
     res.status(500).json({ error: errMsg(err) });
+  } finally {
+    client.release();
   }
 });
 
@@ -180,18 +211,25 @@ async function checkSecondFactor(userId: string, rawCode: string): Promise<boole
 // POST /api/auth/login - Password check. With a second factor enabled and no trusted device,
 // returns a challenge instead of a session.
 router.post('/api/auth/login', async (req, res) => {
-  const ip = req.ip || 'unknown';
-  if (!checkRateLimit(`login:${ip}`, 5, LOGIN_WINDOW_MS)) {
+  const ip = rateLimitClient(req.ip);
+  const ipKey = `login-ip:${ip}`;
+  // An attempt is reserved here, before any await, so a burst of parallel requests cannot all pass the
+  // check before the first failure is recorded. A successful password gives its attempt back below.
+  if (!checkRateLimit(ipKey, LOGIN_IP_MAX_FAILURES, LOGIN_WINDOW_MS)) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
+  const ipReservation = rateLimitMap.get(ipKey);
 
   const parsed = loginSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  if (!parsed.success) {
+    refundAttempt(ipKey, ipReservation);
+    return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  }
 
   // Usernames are matched exactly (the lookup is case-sensitive), so the counter uses the same name.
   const { username, password } = parsed.data;
   const pairKey = `login-pair:${ip}:${username}`;
-  if (isRateLimited(pairKey, LOGIN_PAIR_MAX_FAILURES)) {
+  if (!checkRateLimit(pairKey, LOGIN_PAIR_MAX_FAILURES, LOGIN_WINDOW_MS)) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
   try {
@@ -200,14 +238,16 @@ router.post('/api/auth/login', async (req, res) => {
       [username]
     );
     const user = result.rows[0];
+    // Only an existing name is logged: an unknown one is sometimes a password typed in the wrong field.
+    tagAccessLogUser(res, user?.username);
     // Always compared, so the response time does not reveal whether the username exists.
     const passwordMatch = await bcrypt.compare(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
 
     if (!user || !passwordMatch) {
-      recordFailedAttempt(pairKey, LOGIN_WINDOW_MS);
       return res.status(401).json({ error: 'Username or password incorrect' });
     }
     clearRateLimit(pairKey);
+    refundAttempt(ipKey, ipReservation);
 
     if (await totpEnabled(user.id) && !(await hasTrustedDevice(user.id, req.headers.cookie))) {
       const challenge = randomToken();
@@ -230,7 +270,7 @@ router.post('/api/auth/login', async (req, res) => {
 // POST /api/auth/mfa/verify - Second step after a correct password. Accepts a TOTP code or a
 // recovery code. The challenge allows MFA_MAX_ATTEMPTS tries; failures are also counted per user.
 router.post('/api/auth/mfa/verify', async (req, res) => {
-  const ip = req.ip || 'unknown';
+  const ip = rateLimitClient(req.ip);
   if (!checkRateLimit(`mfa-verify:${ip}`, 30, LOGIN_WINDOW_MS)) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
@@ -270,6 +310,7 @@ router.post('/api/auth/mfa/verify', async (req, res) => {
     await pool.query('DELETE FROM mfa_challenges WHERE token_hash = $1', [tokenHash]);
 
     const user = (await pool.query(`SELECT ${USER_PUBLIC_COLUMNS} FROM users WHERE id = $1`, [challenge.user_id])).rows[0];
+    tagAccessLogUser(res, user.username);
     const token = await createSession(challenge.user_id);
     const payload = sessionPayload(user, token);
 
@@ -416,7 +457,7 @@ router.post('/api/auth/logout', async (req, res) => {
 
 // POST /api/auth/verify-password - Verify password for lock screen
 router.post('/api/auth/verify-password', async (req, res) => {
-  const ip = req.ip || 'unknown';
+  const ip = rateLimitClient(req.ip);
   if (!checkRateLimit(`verify-password:${ip}`, 5, 30 * 60 * 1000)) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
@@ -466,7 +507,7 @@ router.post('/api/auth/verify-password', async (req, res) => {
 
 // POST /api/auth/change-password - Change password for authenticated user
 router.post('/api/auth/change-password', async (req, res) => {
-  const ip = req.ip || 'unknown';
+  const ip = rateLimitClient(req.ip);
   if (!checkRateLimit(`change-password:${ip}`, 5, 30 * 60 * 1000)) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }

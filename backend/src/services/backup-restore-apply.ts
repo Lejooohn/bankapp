@@ -124,24 +124,30 @@ export async function restoreToCurrentAccount(
 // plain identifier before it reaches generated SQL.
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
-function insertRowsFromObjects(client: PoolClient, table: string, rows: any[]) {
-  if (rows.length === 0) return Promise.resolve({ rowCount: 0 });
+// PostgreSQL accepts 65,535 parameters per statement: an account of a few thousand operations exceeds it.
+const MAX_INSERT_PARAMS = 60_000;
+
+async function insertRowsFromObjects(client: PoolClient, table: string, rows: any[]): Promise<{ rowCount: number }> {
+  if (rows.length === 0) return { rowCount: 0 };
   const columns = Object.keys(rows[0]);
   if (!columns.every(c => IDENTIFIER.test(c))) {
     throw new Error(`Invalid column name in safety snapshot for table ${table}`);
   }
-  const values: any[] = [];
-  const rowPlaceholders = rows.map((row, rowIdx) => {
-    const cols = columns.map((col, colIdx) => {
-      values.push(row[col]);
-      return `$${rowIdx * columns.length + colIdx + 1}`;
+  const batchSize = Math.floor(MAX_INSERT_PARAMS / columns.length);
+  let rowCount = 0;
+  for (let start = 0; start < rows.length; start += batchSize) {
+    const values: any[] = [];
+    const rowPlaceholders = rows.slice(start, start + batchSize).map((row) => {
+      const cols = columns.map((col) => `$${values.push(row[col])}`);
+      return `(${cols.join(', ')})`;
     });
-    return `(${cols.join(', ')})`;
-  });
-  return client.query(
-    `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${rowPlaceholders.join(', ')}`,
-    values
-  );
+    const result = await client.query(
+      `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${rowPlaceholders.join(', ')}`,
+      values
+    );
+    rowCount += result.rowCount ?? 0;
+  }
+  return { rowCount };
 }
 
 export async function restoreFromSafetySnapshot(
@@ -237,13 +243,13 @@ export async function restoreToNewAccount(
 
     if (table === 'transactions') {
       const query = restoringSchedules
-        ? `INSERT INTO transactions (id, account_id, date, description, amount, tiers, details, category, transaction_type, is_reconciled, related_account_id, created_at, updated_at, deleted_at, schedule_id, user_id)
-           SELECT gen_random_uuid(), $1, t.date, t.description, t.amount, t.tiers, t.details, t.category, t.transaction_type, t.is_reconciled, NULL, t.created_at, t.updated_at, t.deleted_at, s.new_id, $2
+        ? `INSERT INTO transactions (id, account_id, date, description, amount, tiers, details, category, transaction_type, is_reconciled, related_account_id, created_at, updated_at, deleted_at, schedule_id, user_id, import_fingerprint)
+           SELECT gen_random_uuid(), $1, t.date, t.description, t.amount, t.tiers, t.details, t.category, t.transaction_type, t.is_reconciled, NULL, t.created_at, t.updated_at, t.deleted_at, s.new_id, $2, t.import_fingerprint
            FROM ${stg}.transactions t
            LEFT JOIN ${stg}.schedules s ON s.id = t.schedule_id
            WHERE t.account_id = $3 AND t.user_id = $2`
-        : `INSERT INTO transactions (id, account_id, date, description, amount, tiers, details, category, transaction_type, is_reconciled, related_account_id, created_at, updated_at, deleted_at, schedule_id, user_id)
-           SELECT gen_random_uuid(), $1, date, description, amount, tiers, details, category, transaction_type, is_reconciled, NULL, created_at, updated_at, deleted_at, NULL, $2
+        : `INSERT INTO transactions (id, account_id, date, description, amount, tiers, details, category, transaction_type, is_reconciled, related_account_id, created_at, updated_at, deleted_at, schedule_id, user_id, import_fingerprint)
+           SELECT gen_random_uuid(), $1, date, description, amount, tiers, details, category, transaction_type, is_reconciled, NULL, created_at, updated_at, deleted_at, NULL, $2, import_fingerprint
            FROM ${stg}.transactions
            WHERE account_id = $3 AND user_id = $2`;
       const r = await client.query(query, [opts.newAccountId, opts.userId, opts.sourceAccountId]);

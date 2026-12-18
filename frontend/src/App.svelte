@@ -4,6 +4,7 @@
   import Login from './components/Login.svelte';
   import LockScreen from './components/LockScreen.svelte';
   import { getToken, clearToken } from './lib/api.js';
+  import { loadCategoryColors } from './utils/categoryColor.svelte.js';
   import { loadThemePreferences } from './lib/theme.ts';
   import { t } from './lib/i18n.ts';
   import './lib/theme.ts';
@@ -81,6 +82,7 @@
     // Load theme preferences on startup if authenticated
     if (authenticated) {
       loadThemePreferences();
+      loadCategoryColors();
     }
 
     window.addEventListener('bankapp:unauthorized', () => {
@@ -102,6 +104,7 @@
     locked = false;
     resetTimer();
     loadThemePreferences();
+    loadCategoryColors();
   }
 
   function onUnlock() {

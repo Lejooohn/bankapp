@@ -4,18 +4,37 @@
   import { createEventDispatcher } from 'svelte';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
+  import {
+    CATEGORY_PALETTE, ICON_NAMES, categoryColor, categoryIcon, guessCategoryIcon, tint,
+    freshCategoryColor, rememberCategoryLook, forgetCategory
+  } from '../utils/categoryColor.svelte.js';
+  import Icon from './Icon.svelte';
 
   interface Props {
     account: any;
     editingCategory?: any;
+    existingNames?: string[];
   }
 
-  let { account, editingCategory = null }: Props = $props();
+  let { account, editingCategory = null, existingNames = [] }: Props = $props();
 
   const dispatch = createEventDispatcher();
   let categoryName = $derived(editingCategory ? editingCategory : '');
   let loading = $state(false);
   let error = $state('');
+  // Colour on screen: the category's own when renaming, an unused palette colour for a new one.
+  let color = $state(editingCategory ? categoryColor(editingCategory) : freshCategoryColor(existingNames));
+  let colorChanged = $state(false);
+  let previewName = $derived(categoryName.trim() || editingCategory || $t('Nom de la catégorie'));
+
+  // Icon on screen: the picked one; else the category's own when renaming, a guess from the name for a new one.
+  let pickedIcon: string | null = $state(null);
+  let icon = $derived(pickedIcon ?? (editingCategory ? categoryIcon(editingCategory) : guessCategoryIcon(categoryName)));
+
+  function pickColor(c: string) {
+    color = c;
+    colorChanged = true;
+  }
 
 
   async function save() {
@@ -25,11 +44,22 @@
     error = '';
     try {
       if (editingCategory) {
-        await api.patch(`/api/accounts/${account.id}/categories/${encodeURIComponent(editingCategory)}`, { newName: categoryName.trim() });
+        const renamed = categoryName.trim() !== editingCategory;
+        const body: any = { newName: categoryName.trim() };
+        // A rename keeps the look: the colour it had is stored, so it does not jump to the new name's colour.
+        if (colorChanged || renamed) body.color = color;
+        if (pickedIcon || renamed) body.icon = icon;
+        await api.patch(`/api/accounts/${account.id}/categories/${encodeURIComponent(editingCategory)}`, body);
+        const finalName = categoryName.trim();
+        // Same on screen right away: the colour follows the rename.
+        if (renamed) forgetCategory(editingCategory);
+        if (colorChanged || renamed) rememberCategoryLook(finalName, { color });
+        if (pickedIcon || renamed) rememberCategoryLook(finalName, { icon });
         close();
         dispatch('updated');
       } else {
-        await api.post(`/api/accounts/${account.id}/categories`, { name: categoryName.trim() });
+        await api.post(`/api/accounts/${account.id}/categories`, { name: categoryName.trim(), color, icon });
+        rememberCategoryLook(categoryName.trim(), { color, icon });
         close();
         dispatch('created');
       }
@@ -78,6 +108,45 @@
 
         />
       </div>
+      <div class="field-group">
+        <span class="field-label" id="category-color-label">{$t('Couleur de la catégorie')}</span>
+        <div class="swatches" role="radiogroup" aria-labelledby="category-color-label">
+          {#each CATEGORY_PALETTE as c (c)}
+            <button
+              type="button"
+              class="swatch"
+              class:on={color === c}
+              style="background: {c}"
+              role="radio"
+              aria-checked={color === c}
+              aria-label={c}
+              onclick={() => pickColor(c)}
+            ></button>
+          {/each}
+        </div>
+        <div class="color-foot">
+          <span class="cat-badge preview" style={tint(color)}>
+            <Icon name={icon} size={15} />{previewName}
+          </span>
+        </div>
+      </div>
+      <div class="field-group">
+        <span class="field-label" id="category-icon-label">{$t('Icône de la catégorie')}</span>
+        <div class="icons" role="radiogroup" aria-labelledby="category-icon-label">
+          {#each ICON_NAMES as n (n)}
+            <button
+              type="button"
+              class="icon-opt"
+              class:on={icon === n}
+              style={icon === n ? `color: ${color}` : ''}
+              role="radio"
+              aria-checked={icon === n}
+              aria-label={n}
+              onclick={() => (pickedIcon = n)}
+            ><Icon name={n} size={18} /></button>
+          {/each}
+        </div>
+      </div>
     </div>
 
     <!-- Footer -->
@@ -106,7 +175,7 @@
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 12px;
-    width: 360px;
+    width: 400px;
     max-width: calc(100vw - 32px);
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
     overflow: hidden;
@@ -198,6 +267,35 @@
     outline: none;
     transition: border-color 0.15s;
   }
+
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, 28px); gap: 10px; }
+  .swatch {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    padding: 0;
+    outline: none;
+    transition: transform 0.1s;
+  }
+  .swatch:hover { transform: scale(1.12); }
+  .swatch:focus-visible { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--cobalt); }
+  .swatch.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text-1); }
+  .color-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .preview { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, 34px); gap: 6px; max-height: 148px; overflow-y: auto; }
+  .icon-opt {
+    width: 34px; height: 34px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 8px;
+    background: transparent; color: var(--text-2); cursor: pointer;
+  }
+  .icon-opt:hover { background: var(--surface); color: var(--text-1); }
+  .icon-opt:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 1px; }
+  .icon-opt.on { background: var(--surface); border-color: currentColor; }
+  .link-btn { background: none; border: none; color: var(--cobalt); font-size: 12px; cursor: pointer; font-family: var(--font-ui); }
+  .link-btn:hover { text-decoration: underline; }
 
   .category-input:focus {
     border-color: var(--cobalt);

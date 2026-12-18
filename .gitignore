@@ -59,3 +59,6 @@ docker-compose.override.yml
 
 # Test reports
 .vitest/
+
+# Values that identify the private deployment (read by backend/src/config/private-values.test.ts)
+.private-values.json
