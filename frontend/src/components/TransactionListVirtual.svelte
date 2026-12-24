@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../lib/toast.ts';
   import { createEventDispatcher, untrack } from 'svelte';
   import NewTransactionModal from './NewTransactionModal.svelte';
   import EditTransactionModal from './EditTransactionModal.svelte';
@@ -223,6 +224,7 @@
     isDeleting = true;
     try {
       await api.delete(`/api/transactions/${deleteConfirmId}`);
+      toast($t('Opération supprimée'));
       transactions = transactions.filter(t => t.id !== deleteConfirmId);
       allTransactions = allTransactions.filter(t => t.id !== deleteConfirmId);
       searchResults = searchResults.filter(t => t.id !== deleteConfirmId);
@@ -304,6 +306,7 @@
     if (selectedIds.size === 0) return;
     try {
       await api.post(`/api/accounts/${account.id}/transactions/delete-bulk`, { ids: [...selectedIds] });
+      toast($t('Opérations supprimées'));
       const deleted = selectedIds;
       transactions = transactions.filter(t => !deleted.has(t.id));
       allTransactions = allTransactions.filter(t => !deleted.has(t.id));
@@ -318,6 +321,7 @@
     if (selectedIds.size === 0 || !bulkCatValue) return;
     try {
       await api.post(`/api/accounts/${account.id}/transactions/categorize-bulk`, { ids: [...selectedIds], category: bulkCatValue });
+      toast($t('Catégorie appliquée'));
       const catted = selectedIds;
       allTransactions = allTransactions.map(t => catted.has(t.id) ? { ...t, category: bulkCatValue } : t);
       transactions = transactions.map(t => catted.has(t.id) ? { ...t, category: bulkCatValue } : t);

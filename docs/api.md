@@ -86,8 +86,21 @@ Admin only. The web server's access log, newest first: `{ available, entries }`.
 `q` filters on address, user, method, URI, status and browser; `errors=1` keeps statuses 400 and above; `limit`
 is 500 by default, 2000 at most. `available` is false when no log file exists (development server).
 nginx writes the file in the `access_logs` volume; the API rotates it past 10 MB and keeps one previous file.
-The user name comes from the `X-Bankapp-User` response header, which nginx logs and removes. Request URIs are
-logged in full (search terms included); headers, cookies and bodies are not.
+The user name comes from the `X-Bankapp-User` response header, which nginx logs and removes. `uri` is the path as
+the client asked for it, without the query string; headers, cookies and bodies are not logged.
+
+### GET /api/admin/bans
+Admin only. `{ available, bans: [{ ip, until }] }`: the addresses the web server currently refuses. `available` is
+false when the web server cannot be reached (development server).
+
+### POST /api/admin/bans
+Admin only. Body `{ "ip": "203.0.113.7", "hours": 24 }` (1 to 720). Refused (400) for a local network address and
+for the address the request comes from; 503 when the web server cannot be reached.
+
+### DELETE /api/admin/bans/:ip
+Admin only. Lifts the ban and forgets the address's earlier offences.
+
+The API reaches the web server on `WEB_ADMIN_URL` (default `http://frontend:8081`), a port that is not published.
 
 ## Backup Endpoints
 

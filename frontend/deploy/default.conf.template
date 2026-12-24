@@ -2,9 +2,29 @@
 # ${TRUSTED_PROXY_CIDR} from the environment at start-up, see NGINX_ENVSUBST_FILTER).
 # /api is proxied to the backend service; everything else is the built SPA.
 # Access log shown to the admin in the app (Profile > Access log), one JSON line per request. The user name
-# comes from a response header of the API, which is logged and never sent to the client.
+# comes from a response header of the API, which is logged and never sent to the client. The path only:
+# the query string carries search terms, payees and amounts, which the admin must not read in other users' lines.
+# Cut from $request_uri, the path as the client sent it: $uri has become /index.html by the time an unknown path
+# (/.env, /wp-login.php) is logged.
+map $request_uri $log_path {
+  ~^(?<path_only>[^?]*) $path_only;
+}
+
+# Per client address (the real one, see set_real_ip_from below): caps the bursts of scanners. The app itself
+# peaks well under this (a page load is a couple of dozen requests at once).
+limit_req_zone $binary_remote_addr zone=per_client:10m rate=10r/s;
+
+# Temporary bans (ban.js): probes for secrets or foreign software, and flooding past the limit above.
+# Counters are in memory; the bans are also written to a file, to survive a redeployment.
+js_import ban from /etc/nginx/njs/ban.js;
+js_shared_dict_zone zone=bans:1m type=number timeout=30d evict state=/var/lib/bankapp-bans/bans.json;
+js_shared_dict_zone zone=offences:1m type=number timeout=30d evict;
+js_shared_dict_zone zone=probes:1m type=number timeout=10m evict;
+js_shared_dict_zone zone=floods:1m type=number timeout=60s evict;
+js_set $banned ban.banned nocache;
+
 log_format bankapp escape=json '{"time":"$time_iso8601","ip":"$remote_addr","user":"$upstream_http_x_bankapp_user",'
-  '"method":"$request_method","uri":"$request_uri","protocol":"$server_protocol","status":$status,'
+  '"method":"$request_method","uri":"$log_path","protocol":"$server_protocol","status":$status,'
   '"bytes":$body_bytes_sent,"duration":$request_time,"upstream":"$upstream_response_time",'
   '"host":"$host","referer":"$http_referer","agent":"$http_user_agent"}';
 
@@ -20,6 +40,27 @@ server {
   root /usr/share/nginx/html;
   index index.html;
   server_tokens off;
+
+  # Up to 30 requests above the rate are served at once; past that, 429.
+  limit_req zone=per_client burst=30 nodelay;
+  limit_req_status 429;
+  error_page 429 = @limited;
+
+  # Before anything else, including the API.
+  if ($banned) {
+    return 403;
+  }
+
+  # Nothing in the app matches this. The path is matched once decoded, plus the doubly encoded dot.
+  location ~* "(/|%2f)\.(env|git|aws|ssh|svn|htaccess|htpasswd)|\.(php|aspx?|cgi|jsp)\b|/wp-(admin|includes|content)/|/geoserver/|/cgi-bin/" {
+    include /etc/nginx/snippets/security-headers.conf;
+    js_content ban.probe;
+  }
+
+  location @limited {
+    include /etc/nginx/snippets/security-headers.conf;
+    js_content ban.limited;
+  }
 
   access_log /var/log/nginx/access.log combined;
   access_log /var/log/bankapp/access.log bankapp if=$loggable;
@@ -79,5 +120,22 @@ server {
     include /etc/nginx/snippets/security-headers.conf;
     try_files $uri $uri/ /index.html;
     add_header Cache-Control "no-cache";
+  }
+}
+
+# Ban management, for the API only (and `docker exec`): this port is never published.
+server {
+  listen 8081;
+  server_tokens off;
+  access_log off;
+  allow 127.0.0.1;
+  allow 10.0.0.0/8;
+  allow 172.16.0.0/12;
+  allow 192.168.0.0/16;
+  deny all;
+
+  location = /bans {
+    include /etc/nginx/snippets/security-headers.conf;
+    js_content ban.admin;
   }
 }

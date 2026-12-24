@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { onMount } from 'svelte';
   import QRCode from 'qrcode';
   import { stopPropagation } from '../lib/events';
   import { t } from '../lib/i18n.ts';
+  import { toast } from '../lib/toast.ts';
+  import CodeInput from './CodeInput.svelte';
   import { getMfaStatus, startMfaEnrolment, confirmMfaEnrolment, disableMfa } from '../lib/api.js';
 
   interface Props {
@@ -71,6 +74,7 @@
   }
 
   async function confirmEnrolment() {
+    if (busy) return;
     busy = true;
     error = '';
     try {
@@ -78,6 +82,7 @@
       recoveryCodes = r.recovery_codes;
       code = '';
       step = 'codes';
+      toast($t('Double authentification activée'));
     } catch (err) {
       error = message(err);
     } finally {
@@ -119,6 +124,7 @@
     error = '';
     try {
       await disableMfa(password, code.trim());
+      toast($t('Double authentification désactivée'));
       reset();
       await refresh();
     } catch (err) {
@@ -129,7 +135,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={onClose} onkeydown={(e) => e.key === 'Escape' && onClose()} role="presentation">
+<div class="modal-overlay" onclick={onClose} use:escape={() => { if (step !== 'codes') onClose(); }} role="presentation">
   <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="dialog" aria-modal="true" aria-label={$t('Double authentification')}>
     <div class="modal-header">
       <h2>{$t('Double authentification')}</h2>
@@ -169,7 +175,7 @@
         <p class="muted">{$t('Clé')} : <code class="secret">{secret}</code></p>
         <p><a href={otpauth}>{$t('Ouvrir dans l’application')}</a></p>
         <p class="muted">{$t('Entrez le code affiché par votre application pour confirmer.')}</p>
-        <input type="text" inputmode="numeric" autocomplete="one-time-code" bind:value={code} placeholder="123456" />
+        <CodeInput bind:value={code} label={$t('Code de vérification')} {busy} oncomplete={confirmEnrolment} />
         <div class="row">
           <button class="secondary" onclick={reset} disabled={busy}>{$t('Annuler')}</button>
           <button class="primary" onclick={confirmEnrolment} disabled={busy || code.trim().length !== 6}>{$t('Confirmer')}</button>

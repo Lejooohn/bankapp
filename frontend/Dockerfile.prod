@@ -23,6 +23,10 @@ FROM nginx:stable-alpine
 
 COPY frontend/deploy/default.conf.template /etc/nginx/templates/default.conf.template
 COPY frontend/deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
+# Scanner bans, run by the njs module the nginx image ships with.
+COPY frontend/deploy/ban.js /etc/nginx/njs/ban.js
+RUN sed -i '1i load_module modules/ngx_http_js_module.so;' /etc/nginx/nginx.conf \
+  && mkdir -p /var/lib/bankapp-bans && chown nginx:nginx /var/lib/bankapp-bans
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 # Shared with the API through the access_logs volume (docker-compose.yml).
 RUN mkdir -p /var/log/bankapp

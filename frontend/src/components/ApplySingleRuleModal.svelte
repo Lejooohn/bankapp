@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { SvelteSet } from 'svelte/reactivity';
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
   import { catStyle } from '../utils/categoryColor.svelte.js';
@@ -6,7 +8,7 @@
   import { api } from '../lib/api.js';
   import TransactionMatchRow from './TransactionMatchRow.svelte';
 
-  let { account, rule, preview } = $props();
+  let { account, rule, preview, missing = false } = $props();
 
   const dispatch = createEventDispatcher();
   let isApplying = $state(false);
@@ -16,7 +18,7 @@
   let error = $state('');
   // Every matching transaction is selected by default, including on pages the
   // user never visits — we only track the ones explicitly unchecked.
-  let deselectedIds = $state(new Set());
+  const deselectedIds = new SvelteSet<string>();
 
   async function loadMatches(page: number = 1) {
     isLoading = true;
@@ -41,7 +43,6 @@
     } else {
       deselectedIds.add(txId);
     }
-    deselectedIds = deselectedIds;
   }
 
   async function apply() {
@@ -79,7 +80,7 @@
   let detailsParts = $derived(parseDetailsPatterns(rule.details_pattern));
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} onkeydown={(e) => e.key === 'Escape' && handleOverlayClick()} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
 
     <div class="modal-head">
@@ -100,6 +101,7 @@
     </div>
 
     <div class="modal-body">
+      {#if missing}<div class="error-banner" style="margin:12px 24px 0;">{$t('Catégorie inexistante')} : {rule.category}. {$t('Appliquer la règle la créera.')}</div>{/if}
       <div class="rule-preview">
         <div class="rule-patterns">
           <div class="tiers-filter">

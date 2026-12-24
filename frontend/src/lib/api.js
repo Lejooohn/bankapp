@@ -252,6 +252,18 @@ export function getAccessLogs({ q = '', errorsOnly = false, limit = 500 } = {}) 
   return api.get(`/api/admin/access-logs?${params}`);
 }
 
+export function getIpBans() {
+  return api.get('/api/admin/bans');
+}
+
+export function banIp(ip, hours) {
+  return api.post('/api/admin/bans', { ip, hours });
+}
+
+export function unbanIp(ip) {
+  return api.delete(`/api/admin/bans/${encodeURIComponent(ip)}`);
+}
+
 export function renameUser(id, username) {
   return api.patch(`/api/admin/users/${id}`, { username });
 }

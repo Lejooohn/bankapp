@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { t } from '../lib/i18n.ts';
   import { stopPropagation } from '../lib/events';
   import { api } from '../lib/api.js';
@@ -106,7 +107,6 @@
       const item = searchQuery.trim() && active === 0 ? (navItems[1] ?? navItems[0]) : navItems[active];
       pick(item);
     }
-    else if (e.key === 'Escape') { e.stopPropagation(); isOpen = false; buttonRef?.focus(); }
   }
 
   $effect(() => {
@@ -231,6 +231,7 @@
     <div
       bind:this={dropdownRef}
       class="category-select-dropdown"
+      use:escape={() => { isOpen = false; buttonRef?.focus(); }}
       style={dropdownStyle}
       role="listbox"
     >

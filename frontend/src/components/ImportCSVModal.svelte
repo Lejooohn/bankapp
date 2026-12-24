@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { createEventDispatcher, onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { self } from '../lib/events';
@@ -198,9 +199,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
 
-<div class="modal-overlay" onclick={self(() => { if ((!preview && !columns) || result) close(); })} role="presentation">
+<div class="modal-overlay" onclick={self(() => { if ((!preview && !columns) || result) close(); })} use:escape={close} role="presentation">
   <div class="modal-box import-box" class:has-preview={(preview || columns) && !result} role="dialog" aria-modal="true" aria-labelledby="import-title" tabindex="-1">
     <h2 class="modal-title" id="import-title">{$t('Importer un relevé')}</h2>
 

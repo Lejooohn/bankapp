@@ -10,10 +10,12 @@
   import RuleModal from './RuleModal.svelte';
   import { catDotStyle } from '../utils/categoryColor.svelte.js';
 
-  let { account, categories = [] } = $props();
+  let { account } = $props();
 
   const dispatch = createEventDispatcher();
   let rules = $state([]);
+  // Categories of the account, as the Categories page lists them. null until loaded: nothing is flagged before.
+  let knownCategories = $state<string[] | null>(null);
   let showRuleModal = $state(false);
   let showApplyModal = $state(false);
   let showApplySingleModal = $state(false);
@@ -31,7 +33,12 @@
 
   async function loadRules() {
     try {
-      rules = await api.get(`/api/accounts/${account.id}/rules`);
+      const [list, stats] = await Promise.all([
+        api.get(`/api/accounts/${account.id}/rules`),
+        api.get(`/api/accounts/${account.id}/categories/stats`),
+      ]);
+      rules = list;
+      knownCategories = stats.map((c) => c.name);
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur lors du chargement des règles');
@@ -98,6 +105,10 @@
   $effect.pre(() => {
     if (account) untrack(() => loadRules());
   });
+  const isMissing = (category) => knownCategories !== null && !knownCategories.includes(category);
+  const createCategory = (name) => run(() => api.post(`/api/accounts/${account.id}/categories`, { name }));
+  let missingCount = $derived(new Set(rules.filter(rule => isMissing(rule.category)).map(rule => rule.category)).size);
+
   const patterns = (p) => (p ? p.split('|').filter(Boolean) : []);
 
   // Accent- and case-insensitive, like the matching of the rules themselves
@@ -162,6 +173,12 @@
   <div class="error-banner" role="alert">{error}</div>
 {/if}
 
+{#if missingCount > 0}
+  <p class="missing-summary" role="status">
+    {(missingCount > 1 ? $t('{n} catégories visées par des règles n’existent pas.') : $t('Une catégorie visée par des règles n’existe pas.')).replace('{n}', String(missingCount))}
+  </p>
+{/if}
+
 {#if loading}
   <div class="state-loading">{$t('Chargement…')}</div>
 {:else if rules.length === 0}
@@ -173,12 +190,18 @@
 {:else}
   <div class="rules-columns">
     {#each groups as [category, list] (category)}
-      <section class="rule-group" style={catDotStyle(category)}>
+      <section class="rule-group" class:missing={isMissing(category)} style={catDotStyle(category)}>
         <header class="group-head">
           <span class="group-mark"><Icon name="tag" size={18} /></span>
           <h2 class="group-name" title={category}>{category}</h2>
           <span class="group-count">{list.length} {list.length === 1 ? $t('règle') : $t('règles')}</span>
         </header>
+        {#if isMissing(category)}
+          <div class="missing-bar">
+            <span><strong>{$t('Catégorie inexistante')}</strong> · {$t('modifiez la règle ou créez la catégorie.')}</span>
+            <button class="btn btn-ghost" disabled={busy} onclick={() => createCategory(category)}>{$t('Créer la catégorie')}</button>
+          </div>
+        {/if}
         <ul class="rule-list">
           {#each list as rule (rule.id)}
             {@const tiers = patterns(rule.tiers_pattern)}
@@ -240,7 +263,7 @@
   <RuleModal
     {account}
     editingRule={editingRule}
-    {categories}
+    categories={knownCategories ?? []}
     on:created={() => { closeForm(); loadRules(); }}
     on:updated={() => { closeForm(); loadRules(); }}
     on:close={closeForm}
@@ -251,6 +274,7 @@
   <ApplyRulesModal
     {account}
     {preview}
+    {knownCategories}
     on:applied={() => { showApplyModal = false; dispatch('updated'); loadRules(); }}
     on:cancel={() => (showApplyModal = false)}
   />
@@ -260,6 +284,7 @@
   <ApplySingleRuleModal
     {account}
     rule={selectedRule}
+    missing={isMissing(selectedRule.category)}
     preview={singleRulePreview}
     on:applied={() => { closeSingleRuleModal(); dispatch('updated'); loadRules(); }}
     on:cancel={closeSingleRuleModal}
@@ -405,6 +430,11 @@
   .rule.off .chip { background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--text-3); }
   .off-label { font-size: 13px; line-height: 24px; color: var(--text-2); }
   .rule.off .rule-actions { opacity: 1; }
+
+  .missing-summary, .missing-bar { font-size: 13px; color: var(--danger-text); background: var(--danger-bg); }
+  .missing-summary { margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--danger-border); border-radius: 8px; }
+  .rule-group.missing { border-color: var(--danger-border); }
+  .missing-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--danger-border); }
 
   .rules-note {
     margin-top: 4px;

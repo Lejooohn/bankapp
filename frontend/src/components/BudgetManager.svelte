@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   
   import { onMount, untrack } from 'svelte';
   import { api, getToken } from '../lib/api.js';
@@ -167,6 +169,7 @@
       const budget = await api.post(`/api/accounts/${account.id}/budgets`, budgetData);
       
       budgets = [...budgets, budget];
+      toast($t('Budget créé'));
       showCreateModal = false;
       await loadData();
     } catch (err: any) {
@@ -198,6 +201,7 @@
       );
       
       budgets = budgets.map(b => b.id === editingBudget.id ? updated : b);
+      toast($t('Budget modifié'));
       showEditModal = false;
       editingBudget = null;
       await loadData();
@@ -221,6 +225,7 @@
     try {
       await api.delete(`/api/accounts/${account.id}/budgets/${budgetToDelete.id}`);
       budgets = budgets.filter(b => b.id !== budgetToDelete.id);
+      toast($t('Budget supprimé'));
       budgetToDelete = null;
       await loadData();
     } catch (err: any) {
@@ -378,7 +383,7 @@
 
 <!-- Create/Edit Modal -->
 {#if showCreateModal || showEditModal}
-  <div class="modal-overlay">
+  <div class="modal-overlay" use:escape={cancelModal}>
     <div class="modal-box">
       <div class="modal-header">
         <h2 class="modal-title">

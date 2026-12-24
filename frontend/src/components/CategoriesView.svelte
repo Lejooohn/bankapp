@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../lib/toast.ts';
   import { untrack } from 'svelte';
   
   import { lang, t } from '../lib/i18n.ts';
@@ -73,6 +74,7 @@
     error = '';
     try {
       await api.delete(`/api/accounts/${account.id}/categories/${encodeURIComponent(toDelete.name)}`);
+      toast($t('Catégorie supprimée'));
       await load();
     } catch (e) {
       error = e.message;

@@ -4,7 +4,7 @@ import express from 'express';
 import pool from '../db.js';
 import { broadcastTransactionsChanged } from './events.js';
 import { errMsg, checkAccountOwnership, buildRuleMatchCondition, mergePatterns } from '../lib/shared.js';
-import { ruleSchema, patchRuleSchema } from '../lib/schemas.js';
+import { ruleSchema, patchRuleSchema, applyRulesSchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -212,8 +212,10 @@ router.get('/api/accounts/:id/apply-rules-conflicts', async (req, res) => {
 
 router.post('/api/accounts/:id/apply-rules', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { excludeIds } = req.body || {};
-  const excludedList = Array.isArray(excludeIds) ? excludeIds : [];
+  const parsed = applyRulesSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  const excludedList = parsed.data.excludeIds ?? [];
+  const excludedRules = new Set(parsed.data.excludeRuleIds);
 
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
@@ -221,7 +223,7 @@ router.post('/api/accounts/:id/apply-rules', async (req, res) => {
     }
 
     const rulesResult = await pool.query(
-      'SELECT tiers_pattern, details_pattern, category FROM categorization_rules WHERE account_id = $1 AND user_id = $2 AND active = true ORDER BY created_at',
+      'SELECT id, tiers_pattern, details_pattern, category FROM categorization_rules WHERE account_id = $1 AND user_id = $2 AND active = true ORDER BY created_at',
       [req.params.id, req.user.id]
     );
     const client = await pool.connect();
@@ -231,6 +233,7 @@ router.post('/api/accounts/:id/apply-rules', async (req, res) => {
       let ruleUpdates: any[] = [];
 
       for (const rule of rulesResult.rows) {
+        if (excludedRules.has(rule.id)) continue;
         const { sql, params } = buildRuleMatchCondition(rule.tiers_pattern, rule.details_pattern, 4);
 
         const excludeClause = excludedList.length > 0

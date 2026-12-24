@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { self, stopPropagation } from '../lib/events';
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.ts';
@@ -28,7 +29,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleClose)} onkeydown={(e) => e.key === 'Escape' && handleClose()} role="presentation">
+<div class="modal-overlay" onclick={self(handleClose)} use:escape={handleClose} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <div class="modal-content">
       <div class="modal-icon">

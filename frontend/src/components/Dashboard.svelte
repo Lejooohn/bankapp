@@ -3,6 +3,7 @@
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import Icon from './Icon.svelte';
+  import { enter } from '../lib/motion.ts';
   import AccountList from './AccountList.svelte';
   import AccountDetail from './AccountDetail.svelte';
   import CategoriesView from './CategoriesView.svelte';
@@ -107,27 +108,29 @@
         <button class="error-banner-close" onclick={() => (error = '')} aria-label={$t('Fermer')}>×</button>
       </div>
     {/if}
-    {#if loading}
-      <div class="state-loading">{$t('Chargement…')}</div>
-    {:else if selectedAccount}
-      {#if currentView === 'transactions'}
-        <AccountDetail bind:this={accountDetailRef} {accounts} account={selectedAccount} bind:simulatedTransactions />
-      {:else if currentView === 'budgets'}
-        <BudgetManager account={selectedAccount} />
-      {:else if currentView === 'categories'}
-        <CategoriesView account={selectedAccount} />
-      {:else if currentView === 'rules'}
-        <RulesView account={selectedAccount} />
-      {:else if currentView === 'scheduler'}
-        <SchedulerView account={selectedAccount} bind:simulatedTransactions on:switchView={(e) => (currentView = e.detail)} on:updated={loadAccounts} />
-      {:else if currentView === 'statistics'}
-        <StatisticsView account={selectedAccount} />
-      {:else if currentView === 'projection'}
-        <MonthlyProjectionView account={selectedAccount} />
+    <div class="view" use:enter={`${currentView}:${selectedAccount?.id}`}>
+      {#if loading}
+        <div class="state-loading">{$t('Chargement…')}</div>
+      {:else if selectedAccount}
+        {#if currentView === 'transactions'}
+          <AccountDetail bind:this={accountDetailRef} {accounts} account={selectedAccount} bind:simulatedTransactions />
+        {:else if currentView === 'budgets'}
+          <BudgetManager account={selectedAccount} />
+        {:else if currentView === 'categories'}
+          <CategoriesView account={selectedAccount} />
+        {:else if currentView === 'rules'}
+          <RulesView account={selectedAccount} />
+        {:else if currentView === 'scheduler'}
+          <SchedulerView account={selectedAccount} bind:simulatedTransactions on:switchView={(e) => (currentView = e.detail)} on:updated={loadAccounts} />
+        {:else if currentView === 'statistics'}
+          <StatisticsView account={selectedAccount} />
+        {:else if currentView === 'projection'}
+          <MonthlyProjectionView account={selectedAccount} />
+        {/if}
+      {:else}
+        <div class="state-empty">{$t('Sélectionnez un compte dans le menu')}</div>
       {/if}
-    {:else}
-      <div class="state-empty">{$t('Sélectionnez un compte dans le menu')}</div>
-    {/if}
+    </div>
   </main>
 </div>
 

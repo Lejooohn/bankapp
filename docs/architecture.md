@@ -21,7 +21,7 @@ and PostgreSQL. Four containers run from `docker-compose.yml`.
 |---|---|---|---|
 | `db` | `postgres:18-alpine` | `127.0.0.1:DB_PORT` | Data on the external volume `PGDATA_VOLUME` |
 | `backend` | built from `backend/Dockerfile`, target `prod` | `127.0.0.1:API_PORT` | Runs `node dist/index.js`; dev dependencies pruned |
-| `frontend` | built from `frontend/Dockerfile.prod` | `WEB_PORT` → 8080 | nginx: static bundle, `/api` proxy, security headers |
+| `frontend` | built from `frontend/Dockerfile.prod` | `WEB_PORT` → 8080 | nginx: static bundle, `/api` proxy, security headers, rate limit and IP bans (`ban.js`, port 8081 internal) |
 | `backup` | `prodrigestivill/postgres-backup-local:18-alpine` | none | Scheduled `pg_dump` into `BACKUP_DIR` |
 
 The compose file refuses to start without `POSTGRES_PASSWORD`, `ENCRYPTION_KEY` and the external volume.

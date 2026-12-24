@@ -1,14 +1,17 @@
 <script lang="ts">
   import { lang, t } from '../lib/i18n.ts';
+  import { shake, reducedMotion } from '../lib/motion.ts';
   let { onUnlock, onLogout } = $props();
 
   let username = $state('');
   let password = $state('');
   let error = $state('');
   let loading = $state(false);
+  let failures = $state(0);
+  let unlocked = $state(false);
 
   async function unlock() {
-    if (!username.trim() || !password.trim()) return;
+    if (unlocked || !username.trim() || !password.trim()) return;
     loading = true;
     error = '';
     try {
@@ -24,11 +27,14 @@
       if (res.status === 401) {
         error = $t('Identifiants incorrects.');
         password = '';
+        failures++;
       } else if (res.ok) {
-        onUnlock();
+        unlocked = true;
+        setTimeout(onUnlock, reducedMotion() ? 0 : 450);
       } else {
         error = $t('Erreur lors de la vérification.');
         password = '';
+        failures++;
       }
     } catch {
       error = $t('Impossible de contacter le serveur.');
@@ -42,9 +48,9 @@
   }
 </script>
 
-<div class="lock-overlay">
-  <div class="lock-card">
-    <div class="lock-icon">🔒</div>
+<div class="lock-overlay" class:leaving={unlocked}>
+  <div class="lock-card" use:shake={failures}>
+    {#key unlocked}<div class="lock-icon">{unlocked ? '🔓' : '🔒'}</div>{/key}
     <h2>{$t('Session verrouillée')}</h2>
     <p class="sub">{$t('Inactivité détectée. Entrez vos identifiants pour reprendre.')}</p>
     <input
@@ -66,6 +72,7 @@
       <p class="error">{error}</p>
     {/if}
     <button class="btn-unlock" onclick={unlock} disabled={loading || !username.trim() || !password.trim()}>
+      {#if loading}<span class="spinner"></span>{/if}
       {loading ? $t('Vérification…') : $t('Déverrouiller')}
     </button>
     <button class="btn-logout" onclick={onLogout}>
@@ -85,7 +92,10 @@
     background: rgba(15, 23, 42, 0.55);
     backdrop-filter: blur(18px) saturate(0.6);
     -webkit-backdrop-filter: blur(18px) saturate(0.6);
+    animation: fade-in 250ms ease-out backwards;
+    transition: opacity 250ms ease-in 200ms;
   }
+  .lock-overlay.leaving { opacity: 0; }
   .lock-card {
     background: var(--card, white);
     border-radius: 18px;
@@ -103,7 +113,8 @@
     from { transform: scale(0.92); opacity: 0; }
     to   { transform: scale(1);    opacity: 1; }
   }
-  .lock-icon { font-size: 2.2rem; }
+  .lock-icon { font-size: 2.2rem; animation: icon-pop 300ms cubic-bezier(.34,1.56,.64,1) backwards; }
+  @keyframes icon-pop { from { transform: scale(0.6); } }
   h2 { margin: 0; font-size: 1.3rem; color: var(--text-1, #1e293b); }
   .sub { margin: 0; font-size: 0.82rem; color: var(--text-3, #94a3b8); line-height: 1.4; }
   input {

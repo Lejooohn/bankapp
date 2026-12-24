@@ -45,8 +45,7 @@
       await api.patch(`/api/transactions/${id}/restore`, {});
       trashItems = trashItems.filter(tx => tx.id !== id);
       oncount(trashItems.length);
-      selectedTrashIds.delete(id);
-      selectedTrashIds = selectedTrashIds;
+      selectedTrashIds = new Set([...selectedTrashIds].filter(selected => selected !== id));
       onupdated();
     } catch (e) { console.error(e); }
   }

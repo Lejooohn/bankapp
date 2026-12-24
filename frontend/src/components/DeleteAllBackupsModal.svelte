@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { self } from '../lib/events';
   import { api } from '../lib/api.js';
   import { t } from '../lib/i18n.ts';
@@ -44,9 +45,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
 
-<div class="modal-overlay" onclick={self(close)} role="presentation">
+<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
   <div class="modal-box delete-all" role="dialog" aria-modal="true" aria-labelledby="delete-all-title">
   <form onsubmit={submit}>
     <h2 class="modal-title" id="delete-all-title">{$t('Supprimer toutes les sauvegardes manuelles ?')}</h2>

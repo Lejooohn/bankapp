@@ -71,6 +71,31 @@ describe('Dockerfiles', () => {
 
 describe('frontend/deploy/default.conf.template', () => {
   const conf = read(`${ROOT}frontend/deploy/default.conf.template`);
+
+  it('the access log records the path, never the query string', () => {
+    const format = conf.slice(conf.indexOf('log_format bankapp'), conf.indexOf(';', conf.indexOf('log_format bankapp')));
+    expect(format).toContain('"uri":"$log_path"');
+    expect(format).not.toContain('$request_uri');
+    expect(format).not.toContain('$args');
+  });
+
+  // $uri is rewritten by try_files: every probe of an unknown path was logged as /index.html.
+  it('the access log records the path the client asked for, cut before the query string', () => {
+    const map = conf.match(/map \$request_uri \$log_path \{\s*~(\S+) \$path_only;\s*\}/);
+    expect(map).not.toBeNull();
+    const logged = (requestUri: string) => requestUri.match(new RegExp(map![1]))!.groups!.path_only;
+    expect(logged('/.env')).toBe('/.env');
+    expect(logged('/wp-login.php?x=1')).toBe('/wp-login.php');
+    expect(logged('/api/transactions?search=rent&amount=900')).toBe('/api/transactions');
+  });
+
+  it('limits the request rate of each client address', () => {
+    expect(conf).toMatch(/^limit_req_zone \$binary_remote_addr zone=per_client:10m rate=10r\/s;/m);
+    // At server level, so it covers every location that does not set its own.
+    expect(conf).toMatch(/^  limit_req zone=per_client burst=30 nodelay;/m);
+    expect(conf).toMatch(/^  limit_req_status 429;/m);
+    expect(conf.match(/^\s*limit_req /gm)).toHaveLength(1);
+  });
   const headers = read(`${ROOT}frontend/deploy/security-headers.conf`);
 
   it('sends a CSP that blocks inline and eval scripts and framing', () => {
@@ -91,12 +116,12 @@ describe('frontend/deploy/default.conf.template', () => {
 
   it('includes the security headers in every location, since add_header is not inherited', () => {
     const locations = conf.match(/location [^{]+\{[\s\S]*?\n  \}/g) ?? [];
-    // /assets/, the SPA fallback, the CSV import route and /api/.
-    expect(locations.length).toBe(4);
+    // /assets/, the SPA fallback, the CSV import route, /api/, and the three of the bans.
+    expect(locations.length).toBe(7);
     const withHeaders = locations.filter(loc => loc.includes('include /etc/nginx/snippets/security-headers.conf;'));
-    // /api/ and the import route are proxied: the backend already sends these headers, so only the SPA
-    // locations repeat them.
-    expect(withHeaders.length).toBe(2);
+    // /api/ and the import route are proxied: the backend already sends these headers, so only the others
+    // repeat them.
+    expect(withHeaders.length).toBe(5);
     expect(locations.find(loc => loc.startsWith('location /api/'))).not.toContain('security-headers.conf');
   });
 
@@ -133,6 +158,91 @@ describe('frontend/deploy/default.conf.template', () => {
     expect(block).not.toBeNull();
     expect(block![0]).toContain('proxy_set_header X-Forwarded-For $remote_addr;');
     expect(block![0]).toContain('proxy_pass $backend_upstream;');
+  });
+});
+
+describe('scanner bans (inside nginx, no firewall)', () => {
+  const conf = read(`${ROOT}frontend/deploy/default.conf.template`);
+
+  // In-memory stand-in for the njs shared dictionaries.
+  const load = async () => {
+    const dict = () => {
+      const m = new Map<string, number>();
+      return {
+        get: (k: string) => m.get(k),
+        set: (k: string, v: number) => m.set(k, v),
+        delete: (k: string) => m.delete(k),
+        incr: (k: string, d: number, init: number) => { const v = (m.get(k) ?? init) + d; m.set(k, v); return v; },
+        items: () => [...m],
+      };
+    };
+    (globalThis as any).ngx = { shared: { bans: dict(), offences: dict(), probes: dict(), floods: dict() } };
+    return (await import(new URL(`${ROOT}frontend/deploy/ban.js`, import.meta.url).href)).default;
+  };
+  const request = (ip: string, args: Record<string, string> = {}) => {
+    const r = { variables: { remote_addr: ip }, args, headersOut: {} as Record<string, string>, status: 0, body: '', warn: () => {},
+      return: (status: number, body = '') => { r.status = status; r.body = body; } };
+    return r;
+  };
+
+  it('bans a public address after two probes, or thirty refusals', async () => {
+    const ban = await load();
+    ban.probe(request('203.0.113.7'));
+    expect(ban.banned(request('203.0.113.7'))).toBe('');
+    ban.probe(request('203.0.113.7'));
+    expect(ban.banned(request('203.0.113.7'))).toBe('1');
+    for (let i = 0; i < 29; i++) ban.limited(request('203.0.113.8'));
+    expect(ban.banned(request('203.0.113.8'))).toBe('');
+    ban.limited(request('203.0.113.8'));
+    expect(ban.banned(request('203.0.113.8'))).toBe('1');
+  });
+
+  it('never bans the local network', async () => {
+    const ban = await load();
+    for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.254', '172.18.0.1', '::1', 'fd00::1']) {
+      for (let i = 0; i < 3; i++) ban.probe(request(ip));
+      expect(ban.banned(request(ip)), ip).toBe('');
+    }
+  });
+
+  it('lists, adds and lifts bans', async () => {
+    const ban = await load();
+    const listed = (args: Record<string, string> = {}) => {
+      const r = request('127.0.0.1', args);
+      ban.admin(r);
+      return JSON.parse(r.body).map((b: any) => b.ip);
+    };
+    expect(listed({ action: 'ban', ip: '203.0.113.7', minutes: '60' })).toEqual(['203.0.113.7']);
+    expect(ban.banned(request('203.0.113.7'))).toBe('1');
+    expect(listed({ action: 'unban', ip: '203.0.113.7' })).toEqual([]);
+    expect(ban.banned(request('203.0.113.7'))).toBe('');
+  });
+
+  // The port has no authentication of its own: the admin check is in the API.
+  it('manages bans only on a port that is not published', () => {
+    const [app, internal] = conf.split(/^server \{$/m).slice(1);
+    expect(app).not.toContain('ban.admin');
+    expect(internal).toContain('listen 8081;');
+    expect(internal).toContain('deny all;');
+    expect(read(`${ROOT}docker-compose.yml`)).not.toContain('8081');
+  });
+
+  it('counts the probes of scanners, not the requests of the app', () => {
+    const pattern = new RegExp(conf.match(/location ~\* "(.*)" \{/)![1], 'i');
+    for (const path of ['/.env', '/.aws/credentials', '/%2f.env', '/wp-login.php', '/geoserver/web/', '/a/default.aspx/x']) {
+      expect(pattern.test(path), path).toBe(true);
+    }
+    for (const path of ['/', '/index.html', '/assets/index-B0IM2WS_.js', '/theme-init.js', '/api/v1/version', '/api/accounts/3/import', '/.well-known/security.txt', '/favicon.ico']) {
+      expect(pattern.test(path), path).toBe(false);
+    }
+  });
+
+  it('is applied by the server and shipped in the web image', () => {
+    expect(conf).toMatch(/^  if \(\$banned\) \{\n    return 403;/m);
+    expect(conf).toMatch(/^  error_page 429 = @limited;/m);
+    const df = read(`${ROOT}frontend/Dockerfile.prod`);
+    expect(df).toContain('COPY frontend/deploy/ban.js /etc/nginx/njs/ban.js');
+    expect(df).toContain('load_module modules/ngx_http_js_module.so;');
   });
 });
 

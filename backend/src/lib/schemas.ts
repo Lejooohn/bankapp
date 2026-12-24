@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { DATE_ORDERS } from './import-mapped.js';
 import { BACKUP_CATEGORIES, MANUAL_FILENAME_RE } from '../services/backup-files.js';
+import { ipAddressSchema } from '@bankapp/shared';
 
 // Query of the operation list: `since` returns every operation from that day on, whatever the page size.
 export const transactionListQuerySchema = z.object({
@@ -253,4 +254,11 @@ export const accessLogQuerySchema = z.object({
   q: z.string().max(200).optional(),
   errors: z.enum(['1']).optional(),
   limit: z.coerce.number().int().min(1).max(2000).default(500),
+});
+
+export const banIpSchema = z.object({ ip: ipAddressSchema, hours: z.number().int().min(1).max(720) });
+
+export const applyRulesSchema = z.object({
+  excludeIds: z.array(z.string().uuid('Identifiant invalide')).max(20000).optional(),
+  excludeRuleIds: z.array(z.string().uuid('Identifiant invalide')).max(1000).optional(),
 });

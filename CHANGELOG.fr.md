@@ -7,6 +7,31 @@ et la numérotation suit [SemVer](https://semver.org/) (voir `docs/versioning.md
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Ajouté
+- Adresses bannies (menu du profil, admins uniquement) : liste, bannissement de 1 heure à 30 jours, déblocage. Un admin ne peut bannir ni sa propre adresse ni une adresse locale.
+- Le serveur web bannit lui-même les robots, quel que soit l'hôte : deux demandes de secrets ou de logiciels étrangers (`/.env`, `*.php`…) valent un jour de bannissement, trente refus de la limite de débit en une minute une heure, plus longtemps en cas de récidive. Les adresses privées ne sont jamais bannies.
+- Le serveur web limite chaque adresse cliente à 10 requêtes par seconde, avec des salves de 30 ; au-delà, il répond 429.
+- Une règle dont la catégorie n'existe pas (supprimée, ou jamais créée) est signalée sur la page Règles, avec un bouton pour la créer, et dans les fenêtres d'application.
+- Animations dans toute l'interface : étapes de connexion et de double authentification, fenêtres, menus et changements de vue ; un mot de passe ou un code refusé secoue la carte, et une connexion ou un déverrouillage réussi est affiché avant l'ouverture. Tout est réduit quand le système demande moins d'animations.
+- Une courte confirmation apparaît après une action réussie (opération, virement, compte, catégorie, règle, budget, échéance, mot de passe, double authentification).
+
+### Modifié
+- La fenêtre « appliquer toutes les règles » est refaite : compteurs et filtres pour les opérations sans catégorie et les remplacements, une case par règle, une ligne lisible par opération avec le changement apporté, et le nombre sélectionné.
+- Code de double authentification : six cases séparées, envoi automatique au sixième chiffre. Un code de secours se saisit via un lien dédié.
+
+### Sécurité
+- Journal d'accès : il enregistrait la ligne de requête complète, paramètres compris, et un admin pouvait y lire les recherches, tiers et montants des autres utilisateurs. Il n'enregistre plus que le chemin, tel que le client l'a demandé (un chemin inconnu comme `/.env` n'apparaît pas comme `/index.html`).
+
+### Corrigé
+- Règles : « Créer une nouvelle catégorie » la crée réellement, et la liste des catégories du formulaire affiche les noms.
+- Appliquer les règles : cliquer sur une règle ou sur ses conflits affiche de nouveau les opérations. Décocher toutes les opérations d'une règle les laisse désormais intactes (elles étaient quand même modifiées). Le même défaut d'affichage est corrigé dans la fenêtre d'une seule règle (nombre sur le bouton) et dans la corbeille (nombre après la restauration d'une opération).
+- La touche Échap ferme les fenêtres quel que soit l'élément sélectionné, y compris juste après l'ouverture et pendant la saisie dans un champ. Un menu ouvert dans une fenêtre se ferme en premier. Les confirmations de suppression et le formulaire de budget y répondent aussi.
+
+### Notes de mise à jour
+- Le serveur web bannit et limite désormais par adresse cliente. Derrière un proxy inverse, vérifiez que `TRUSTED_PROXY_CIDR` le couvre : sinon tous les visiteurs ont l'adresse du proxy. Le déploiement ajoute un volume `ban_state` ; rien à créer.
+
 ## [1.3.0] - 2026-12-18
 
 ### Ajouté

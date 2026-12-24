@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher } from 'svelte';
   import { api } from '../lib/api.js';
@@ -74,7 +75,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(() => dispatch('close'))} onkeydown={(e) => e.key === 'Escape' && dispatch('close')} role="presentation">
+<div class="modal-overlay" onclick={self(() => dispatch('close'))} use:escape={() => dispatch('close')} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation" style="width:420px;">
     <h2 class="modal-title">{undo ? $t('Revenir avant cette restauration') : $t('Restaurer une sauvegarde')}</h2>
     <p style="font-size:12.5px; color:var(--text-3); margin-bottom:12px;">

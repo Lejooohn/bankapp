@@ -8,7 +8,9 @@ import { createManualBackup } from '../services/backup-create.js';
 import { DELETABLE_CATEGORIES, deleteManualBackups, findBackupFile, isValidBackupName } from '../services/backup-files.js';
 import { requireAdmin, errMsg } from '../lib/shared.js';
 import { readAccessLog } from '../services/access-log.js';
-import { adminUsernameSchema, adminPasswordSchema, backupCategorySchema, deleteManualBackupsSchema, accessLogQuerySchema } from '../lib/schemas.js';
+import { adminUsernameSchema, adminPasswordSchema, backupCategorySchema, deleteManualBackupsSchema, accessLogQuerySchema, banIpSchema } from '../lib/schemas.js';
+import { ipAddressSchema } from '@bankapp/shared';
+import { callBans, canonicalIp, isLocalAddress } from '../services/ip-bans.js';
 
 const router = express.Router();
 
@@ -190,6 +192,40 @@ router.get('/api/admin/access-logs', async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ error: errMsg(err) });
   }
+});
+
+// GET /api/admin/bans - Addresses the web server currently refuses (admin only)
+router.get('/api/admin/bans', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const bans = await callBans();
+  res.json({ available: bans !== null, bans: bans ?? [] });
+});
+
+// POST /api/admin/bans - Ban an address (admin only). Never a local one, nor the one the request comes from.
+router.post('/api/admin/bans', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+
+  const parsed = banIpSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  const ip = canonicalIp(parsed.data.ip);
+  if (isLocalAddress(ip)) return res.status(400).json({ error: 'Une adresse du réseau local ne peut pas être bannie' });
+  if (ip === canonicalIp(req.ip ?? '')) return res.status(400).json({ error: 'Vous ne pouvez pas bannir votre propre adresse' });
+
+  const bans = await callBans({ action: 'ban', ip, minutes: String(parsed.data.hours * 60) });
+  if (!bans) return res.status(503).json({ error: 'Le serveur web ne répond pas' });
+  res.json({ success: true });
+});
+
+// DELETE /api/admin/bans/:ip - Lift a ban (admin only)
+router.delete('/api/admin/bans/:ip', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+
+  const parsed = ipAddressSchema.safeParse(req.params.ip);
+  if (!parsed.success) return res.status(400).json({ error: 'Adresse IP invalide' });
+
+  const bans = await callBans({ action: 'unban', ip: canonicalIp(parsed.data) });
+  if (!bans) return res.status(503).json({ error: 'Le serveur web ne répond pas' });
+  res.json({ success: true });
 });
 
 export default router;

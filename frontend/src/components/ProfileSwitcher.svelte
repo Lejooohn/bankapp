@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import Icon from './Icon.svelte';
   import AboutModal from './AboutModal.svelte';
   import AccessLogModal from './AccessLogModal.svelte';
+  import IpBansModal from './IpBansModal.svelte';
   import MfaSettingsModal from './MfaSettingsModal.svelte';
   import { stopPropagation } from '../lib/events';
   import { onMount } from 'svelte';
@@ -17,6 +20,7 @@
   let showManageModal = $state(false);
   let showAboutModal = $state(false);
   let showAccessLog = $state(false);
+  let showIpBans = $state(false);
   let showCreateModal = $state(false);
   let showPasswordModal = $state(false);
   let showMfaModal = $state(false);
@@ -187,6 +191,7 @@
         newPwdConfirm = '';
         showPasswordModal = false;
         // Show success message
+        toast($t('Mot de passe modifié avec succès'));
         error = '';
       }
     } catch (err: any) {
@@ -205,7 +210,7 @@
 </div>
 
 {#if showManageModal}
-  <div class="modal-overlay" onclick={() => (showManageModal = false)} onkeydown={(e) => e.key === 'Escape' && (showManageModal = false)} role="presentation">
+  <div class="modal-overlay" onclick={() => (showManageModal = false)} use:escape={() => showManageModal = false} role="presentation">
     <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
       <div class="modal-header">
         <h2>{$t('Profil')}</h2>
@@ -250,6 +255,13 @@
               </svg>
               {$t("Journal d'accès")}
             </button>
+            <button class="action-item add-profile" onclick={() => { showManageModal = false; showIpBans = true; }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M3.8 3.8l8.4 8.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              {$t('Adresses bannies')}
+            </button>
           {/if}
           <button class="action-item password-change" onclick={() => { showManageModal = false; showPasswordModal = true; }}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -293,12 +305,16 @@
     <AboutModal onclose={() => (showAboutModal = false)} />
   {/if}
 
+  {#if showIpBans}
+    <IpBansModal onclose={() => (showIpBans = false)} />
+  {/if}
+
   {#if showAccessLog}
     <AccessLogModal onclose={() => (showAccessLog = false)} />
   {/if}
 
   {#if showCreateModal}
-    <div class="modal-overlay" onclick={() => (showCreateModal = false)} onkeydown={(e) => e.key === 'Escape' && (showCreateModal = false)} role="presentation">
+    <div class="modal-overlay" onclick={() => (showCreateModal = false)} use:escape={() => showCreateModal = false} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Créer un utilisateur')}</h2>
@@ -374,7 +390,7 @@
   {/if}
 
   {#if showPasswordModal}
-    <div class="modal-overlay" onclick={() => (showPasswordModal = false)} onkeydown={(e) => e.key === 'Escape' && (showPasswordModal = false)} role="presentation">
+    <div class="modal-overlay" onclick={() => (showPasswordModal = false)} use:escape={() => showPasswordModal = false} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Changer le mot de passe')}</h2>
@@ -446,7 +462,7 @@
   {/if}
 
   {#if showUsersModal}
-    <div class="modal-overlay" onclick={() => (showUsersModal = false)} onkeydown={(e) => e.key === 'Escape' && (showUsersModal = false)} role="presentation">
+    <div class="modal-overlay" onclick={() => (showUsersModal = false)} use:escape={() => showUsersModal = false} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Gérer les utilisateurs')}</h2>
@@ -516,7 +532,7 @@
   {/if}
 
   {#if showRenameModal}
-    <div class="modal-overlay" onclick={() => (showRenameModal = false)} onkeydown={(e) => e.key === 'Escape' && (showRenameModal = false)} role="presentation">
+    <div class="modal-overlay" onclick={() => (showRenameModal = false)} use:escape={() => showRenameModal = false} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Renommer l\'utilisateur')}</h2>
@@ -555,7 +571,7 @@
   {/if}
 
   {#if showResetPasswordModal}
-    <div class="modal-overlay" onclick={() => (showResetPasswordModal = false)} onkeydown={(e) => e.key === 'Escape' && (showResetPasswordModal = false)} role="presentation">
+    <div class="modal-overlay" onclick={() => (showResetPasswordModal = false)} use:escape={() => showResetPasswordModal = false} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Réinitialiser le mot de passe')}</h2>

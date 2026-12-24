@@ -602,3 +602,30 @@ input.invalid:focus, select.invalid:focus, textarea.invalid:focus {
   border-color: rgba(220,38,38,0.55) !important;
   box-shadow: 0 0 0 3px rgba(220,38,38,0.08);
 }
+
+/* ── Motion ──────────────────────────────────────────────────── */
+/* Entrances only, short and on one curve. Fill is "backwards": no transform stays behind,
+   which would trap the fixed menus opened inside a modal. */
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.modal-overlay, .modal-backdrop, .overlay { animation: fade-in 180ms ease-out backwards; }
+.modal-box, .modal-card, .overlay > .card { animation: rise-in 260ms var(--ease) backwards; }
+.account-dropdown, .category-select-dropdown, .mode-select-dropdown { animation: drop-in 160ms var(--ease) backwards; }
+.error-banner, .error-message { animation: drop-in 220ms var(--ease) backwards; }
+
+button:not(:disabled):active { scale: 0.97; }
+.btn:active { transform: none; }
+
+.spinner {
+  display: inline-block; width: 1em; height: 1em; flex-shrink: 0;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: spin 0.7s linear infinite; vertical-align: -0.15em;
+}
+/* A still ring reads as broken: with reduced motion the spinner keeps turning, slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2s !important; }
+}

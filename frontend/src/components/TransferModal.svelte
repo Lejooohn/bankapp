@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount, untrack } from 'svelte';
   import { t } from '../lib/i18n.ts';
@@ -81,6 +83,7 @@
         category: formData.category || null,
       });
 
+      toast($t('Virement enregistré'));
       dispatch('transferred');
     } catch (e) {
       formError = e.message;
@@ -114,7 +117,7 @@
   });
 </script>
 
-<div class="modal-overlay" onclick={self(close)} onkeydown={(e) => e.key === 'Escape' && close()} role="presentation">
+<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Transfert entre comptes')}</h2>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../lib/toast.ts';
   import { createEventDispatcher, onDestroy, untrack } from 'svelte';
   import { nextMonthScheduleTotals } from '@bankapp/shared';
   import { lang, t } from '../lib/i18n.ts';
@@ -124,6 +125,7 @@
     if (!deleteTargetId) return;
     try {
       await api.delete(`/api/schedules/${deleteTargetId}`);
+      toast($t('Échéance supprimée'));
       closeDeleteModal();
       await load();
     } catch (e: any) {

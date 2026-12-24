@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../../lib/escape.ts';
   import { self } from '../../lib/events';
   import { api, getToken } from '../../lib/api.js';
   import { lang, t } from '../../lib/i18n.ts';
@@ -140,9 +141,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !childOpen && onclose()} />
 
-<div class="modal-overlay" onclick={self(onclose)} role="presentation">
+<div class="modal-overlay" onclick={self(onclose)} use:escape={() => { if (!childOpen) onclose(); }} role="presentation">
   <div class="modal-box backups" role="dialog" aria-modal="true" aria-labelledby="backups-title">
     <header>
       <div class="head-text">

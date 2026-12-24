@@ -1,4 +1,5 @@
 <script>
+  import { escape } from '../lib/escape.ts';
   import { stopPropagation } from '../lib/events';
   import { createEventDispatcher } from 'svelte';
   import { themeSchedule } from '../lib/theme.ts';
@@ -23,7 +24,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={() => dispatch('close')} onkeydown={(e) => e.key === 'Escape' && dispatch('close')} role="presentation">
+<div class="modal-overlay" onclick={() => dispatch('close')} use:escape={() => dispatch('close')} role="presentation">
   <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <div class="modal-header">
       <h2>{$t('Programmation du thème')}</h2>

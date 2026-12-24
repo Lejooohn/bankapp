@@ -36,6 +36,20 @@ docker compose ps                            # all services should become health
 
 To update: `git pull`, then run the same command again. Migrations run on start and are additive.
 
+## Scanner bans
+
+The web container bans scanners itself (`frontend/deploy/ban.js`); nothing to install or enable. A banned
+address gets 403. It relies on the real client address: behind a reverse proxy, set `TRUSTED_PROXY_CIDR`.
+A public proxy or CDN that is not in that range would itself be counted and banned.
+
+Admins manage bans in the app (profile menu > **Banned addresses**). If the admin's own address is banned, lift it
+from the host:
+
+```bash
+docker compose exec frontend wget -qO- http://127.0.0.1:8081/bans                                # list
+docker compose exec frontend wget -qO- 'http://127.0.0.1:8081/bans?action=unban&ip=<ip>'         # unban
+```
+
 To roll back the code, check out the previous commit and run `docker compose up -d --build` again.
 
 ## Backups

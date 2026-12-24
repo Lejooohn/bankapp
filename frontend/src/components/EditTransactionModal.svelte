@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
   import { catStyle } from '../utils/categoryColor.svelte.js';
@@ -71,6 +73,7 @@
         category: formData.category || null,
         transaction_type: formData.transaction_type
       });
+      toast($t('Opération modifiée'));
       dispatch('updated');
       dispatch('close');
     } catch (e) {
@@ -81,7 +84,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} onkeydown={(e) => e.key === 'Escape' && handleOverlayClick()} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Modifier l\'opération')}</h2>
     {#if formError}<div class="error-banner">{formError}</div>{/if}
@@ -135,12 +138,7 @@
   on:added={(e) => {
     showAddToRuleModal = false;
     const rule = e.detail;
-    const toast = document.createElement('div');
-    toast.className = 'toast toast-success';
-    toast.textContent = $t('✓ Pattern ajouté à la règle "{category}"').replace('{category}', rule.category);
-    toast.style.cssText = 'position: fixed; bottom: 1rem; right: 1rem; padding: 0.75rem 1rem; background: #4caf50; color: white; border-radius: 0.375rem; z-index: 2000; animation: slideIn 0.3s ease-out;';
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+    toast($t('Règle « {category} » mise à jour').replace('{category}', rule.category));
   }}
 />
 

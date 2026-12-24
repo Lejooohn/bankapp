@@ -81,6 +81,7 @@ services:
       TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:-172.16.0.0/12}
     volumes:
       - access_logs:/var/log/bankapp
+      - ban_state:/var/lib/bankapp-bans
     depends_on:
       backend:
         condition: service_healthy
@@ -116,6 +117,7 @@ services:
 
 volumes:
   access_logs:
+  ban_state:
   postgres_data:
     # Create once by hand: `docker volume create ${PGDATA_VOLUME:-bankapp-pgdata}`.
     # external: compose refuses to start when it is missing, instead of

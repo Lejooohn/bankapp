@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../../lib/escape.ts';
   import { t } from '../../lib/i18n.ts';
   import ConfirmModal from '../ConfirmModal.svelte';
 
@@ -43,7 +44,7 @@
     on:cancel={onclose}
   />
 {:else}
-  <div class="modal-overlay">
+  <div class="modal-overlay" use:escape={onclose}>
     <div class="modal-box" style="width:380px;">
       <h2 class="modal-title">{$t('⚠️ Dernière confirmation')}</h2>
       <p style="font-size:13.5px; color:var(--text-2); line-height:1.5; margin-bottom:16px;">

@@ -5,6 +5,31 @@ and the version follows [SemVer](https://semver.org/) (see `docs/versioning.md`)
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+### Added
+- Banned addresses (profile menu, admins only): list, ban for 1 hour to 30 days, unban. An admin cannot ban their own address or a local one.
+- Scanners are banned by the web server itself, on any host: two requests for secrets or foreign software (`/.env`, `*.php`…) ban an address for a day, thirty rate-limit refusals in a minute for an hour, longer on repeats. Private addresses are never banned.
+- The web server limits each client address to 10 requests per second, with bursts of 30; beyond that it answers 429.
+- A rule whose category does not exist (deleted, or never created) is flagged on the Rules page, with a button to create it, and in the windows that apply rules.
+- Motion throughout the interface: login and two-factor steps, windows, menus and view changes are animated, a refused password or code shakes the card, and a successful login or unlock is shown before the app opens. All of it is reduced when the system asks for reduced motion.
+- A short confirmation appears after a successful action (transaction, transfer, account, category, rule, budget, schedule, password, two-factor).
+
+### Changed
+- The "apply all rules" window is rebuilt: counts and filters for uncategorized and replaced categories, one box per rule, one readable line per transaction with the change it brings, and the number selected.
+- Two-factor code: six separate cells, sent by itself on the sixth digit. A recovery code is entered through a link of its own.
+
+### Security
+- Access log: it recorded the full request line, query string included, so an admin could read other users' search terms, payees and amounts in it. It now records the path only, as the client asked for it (an unknown path such as `/.env` is not shown as `/index.html`).
+
+### Fixed
+- Rules: "Create a new category" now creates it, and the category list of the rule form shows names.
+- Apply rules: clicking a rule or its conflicts shows the operations again. Unchecking every operation of a rule now leaves them all untouched (they were still updated). The same display fault is fixed in the single-rule window (count on the button) and in the trash (count after restoring one operation).
+- Escape now closes windows wherever the focus is, including just after opening and while typing in a field. A menu open inside a window closes first. The delete confirmations and the budget form respond to it too.
+
+### Upgrade notes
+- The web server now bans and rate-limits by client address. Behind a reverse proxy, check that `TRUSTED_PROXY_CIDR` covers it: otherwise all visitors look like the proxy. The deployment adds a `ban_state` volume; nothing to create.
+
 ## [1.3.0] - 2026-12-18
 
 ### Added

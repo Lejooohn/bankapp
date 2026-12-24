@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
@@ -139,12 +141,15 @@
         details_pattern: detailsPatterns.length > 0 ? detailsPatterns.join('|') : null,
         category: selectedCategory
       };
+      // Without this, the rule would point to a category that does not exist yet.
+      if (useNewCategory) await api.post(`/api/accounts/${account.id}/categories`, { name: selectedCategory });
       if (editingRule) {
         await api.patch(url, body);
       } else {
         await api.post(url, body);
       }
       close();
+      toast(editingRule ? $t('Règle modifiée') : $t('Règle créée'));
       dispatch(editingRule ? 'updated' : 'created');
     } catch (e) {
       console.error(e);
@@ -160,7 +165,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(close)} onkeydown={(e) => e.key === 'Escape' && close()} role="presentation">
+<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
   <div class="modal-container" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <div class="modal-header">
       <h2>{editingRule ? $t('Modifier la règle') : $t('Nouvelle règle')}</h2>
@@ -180,14 +185,13 @@
         <div class="patterns-list">
           {#each tiersPatterns as p, i}
             {#if editingPatternIndex === i && editingType === 'tiers'}
-              <div class="pattern-edit">
+              <div class="pattern-edit" use:escape={cancelEditPattern}>
                 <input
                   type="text"
                   bind:value={editingPatternValue}
                   onblur={saveEditPattern}
                   onkeydown={(e) => {
                     if (e.key === 'Enter') saveEditPattern();
-                    if (e.key === 'Escape') cancelEditPattern();
                   }}
                   autoFocus
                 />
@@ -229,14 +233,13 @@
         <div class="patterns-list">
           {#each detailsPatterns as p, i}
             {#if editingPatternIndex === i && editingType === 'details'}
-              <div class="pattern-edit">
+              <div class="pattern-edit" use:escape={cancelEditPattern}>
                 <input
                   type="text"
                   bind:value={editingPatternValue}
                   onblur={saveEditPattern}
                   onkeydown={(e) => {
                     if (e.key === 'Enter') saveEditPattern();
-                    if (e.key === 'Escape') cancelEditPattern();
                   }}
                   autoFocus
                 />
@@ -276,6 +279,9 @@
         {#if !useNewCategory}
           <select id="rule-category-field" bind:value={category} class="category-field">
             <option value="">{$t('Choisir…')}</option>
+            {#if category && !categories.includes(category)}
+              <option value={category}>{category} ({$t('inexistante')})</option>
+            {/if}
             {#each categories as cat}
               <option value={cat}>{cat}</option>
             {/each}

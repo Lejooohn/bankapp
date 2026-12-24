@@ -3,6 +3,7 @@
   import Dashboard from './components/Dashboard.svelte';
   import Login from './components/Login.svelte';
   import LockScreen from './components/LockScreen.svelte';
+  import Toaster from './components/Toaster.svelte';
   import { getToken, clearToken } from './lib/api.js';
   import { loadCategoryColors } from './utils/categoryColor.svelte.js';
   import { loadThemePreferences } from './lib/theme.ts';
@@ -141,6 +142,7 @@
   {:else}
     <Dashboard {onLock} />
   {/if}
+  <Toaster />
 </main>
 
 <style>

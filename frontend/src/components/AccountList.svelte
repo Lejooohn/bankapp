@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import { stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
   import NewAccountModal from './NewAccountModal.svelte';
@@ -140,6 +142,7 @@
     error = '';
     try {
       await api.delete(`/api/accounts/${accountToDelete.id}`);
+      toast($t('Compte supprimé'));
       cancelDeleteAccount();
       dispatch('updated');
     } catch (e) {
@@ -341,7 +344,7 @@
       on:cancel={cancelDeleteAccount}
     />
   {:else}
-    <div class="modal-overlay">
+    <div class="modal-overlay" use:escape={() => { if (!isDeleting) cancelDeleteAccount(); }}>
       <div class="modal-box" style="width:380px;">
         <h2 class="modal-title">{$t('Dernière confirmation')}</h2>
         <p style="font-size:13.5px; color:var(--text-2); line-height:1.5; margin-bottom:16px;">

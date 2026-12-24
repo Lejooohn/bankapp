@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { onMount, tick } from 'svelte';
   import { modeIcon, modeBadgeStyle } from '../utils/modeIcon.js';
 
@@ -101,6 +102,7 @@
     <div
       bind:this={dropdownRef}
       class="mode-select-dropdown"
+      use:escape={() => (isOpen = false)}
       class:above={dropdownAbove}
       style={dropdownStyle}
     >

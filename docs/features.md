@@ -68,6 +68,11 @@ What a user can do in BankApp, screen by screen. The README has the short list a
 - Automatic lock after 15 minutes; the password unlocks the screen.
 - Admin area: user list, rename, password and second-factor resets, account deletion.
 - Access log (admin): every request received by the web server, HAProxy style, with text and error filters.
+- IP protection, built into the web server (nothing to install, any host): at most 10 requests per second per
+  address (bursts of 30); two requests for secrets or foreign software (`/.env`, `/.git`, `*.php`…) ban it for a
+  day, thirty refusals in a minute for an hour, twice as long on each repeat (30 days at most). A banned address
+  gets 403 everywhere in the app. Local network addresses are never banned.
+- Banned addresses (admin): list, ban for 1 hour to 30 days, unban, from the profile menu.
 - Every backup is encrypted at rest.
 
 ## Interface

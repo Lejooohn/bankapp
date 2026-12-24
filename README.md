@@ -7,7 +7,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 
 ![BankApp UI](https://img.shields.io/badge/Status-Production-green) ![License](https://img.shields.io/badge/License-AGPL--3.0-blue)
 
-**Latest version: 1.3.0** (2026-12-18). [What's new, and what to check before upgrading](CHANGELOG.md#130---2026-12-18)
+**Latest version: 1.4.0** (2026-12-24). [What's new, and what to check before upgrading](CHANGELOG.md#140---2026-12-24)
 
 ## 📸 Screenshots
 
@@ -17,13 +17,13 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 
 | Login | Transactions | Budgets | Statistics |
 |---|---|---|---|
-| ![Connexion](docs/screenshots/1.3.0/fr-login.png) | ![Opérations](docs/screenshots/1.3.0/fr-operations.png) | ![Budgets](docs/screenshots/1.3.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.3.0/fr-statistics.png) |
+| ![Connexion](docs/screenshots/1.4.0/fr-login.png) | ![Opérations](docs/screenshots/1.4.0/fr-operations.png) | ![Budgets](docs/screenshots/1.4.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.4.0/fr-statistics.png) |
 
 **English**
 
 | Login | Transactions | Budgets | Statistics |
 |---|---|---|---|
-| ![Login](docs/screenshots/1.3.0/en-login.png) | ![Transactions](docs/screenshots/1.3.0/en-operations.png) | ![Budgets](docs/screenshots/1.3.0/en-budgets.png) | ![Statistics](docs/screenshots/1.3.0/en-statistics.png) |
+| ![Login](docs/screenshots/1.4.0/en-login.png) | ![Transactions](docs/screenshots/1.4.0/en-operations.png) | ![Budgets](docs/screenshots/1.4.0/en-budgets.png) | ![Statistics](docs/screenshots/1.4.0/en-statistics.png) |
 
 ---
 
@@ -48,6 +48,7 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 - **Session Lock** – Auto-lock after 15 minutes of inactivity, requires password to unlock
 - **Encrypted Backups** – All backups (manual, per-account, and automated) are encrypted at rest with AES-256-GCM
 - **Strict Data Isolation** – Every account/transaction/schedule/budget/backup is scoped to its owning user
+- **IP Protection** – Built into the web server, on any host: rate limit per address and temporary bans of scanners; admins see, add and lift bans from the profile menu. See [IP protection](#ip-protection)
 - **No Cloud Sync** – Your data stays on your infrastructure (self-hosted only)
 
 ### 🌍 Internationalization & UI
@@ -342,6 +343,27 @@ server {
   rate limits. Check the web container's access log after the change.
 - The "remember this device" cookie of two-step verification is `Secure`: browsers only keep it over HTTPS (or on
   `localhost`). Use the HTTPS address for daily use.
+
+### IP protection
+
+The web container protects itself; there is nothing to install or enable, whatever hosts the stack.
+
+- Each address is limited to 10 requests per second, with bursts of 30 (429 beyond).
+- Two requests for secrets or foreign software (`/.env`, `/.git`, `*.php`, `*.aspx`…) ban the address for a day;
+  thirty refusals in a minute ban it for an hour. Repeat offenders are banned longer, up to 30 days.
+- Local network addresses are never banned.
+
+Admins manage bans in the app (profile menu > **Banned addresses**): list, ban, unban. If an admin's own address
+is banned, lift it from the host:
+
+```bash
+docker compose exec frontend wget -qO- http://127.0.0.1:8081/bans                                  # list
+docker compose exec frontend wget -qO- 'http://127.0.0.1:8081/bans?action=unban&ip=203.0.113.7'    # unban
+```
+
+Behind a reverse proxy, `TRUSTED_PROXY_CIDR` must cover its address, otherwise the app cannot tell visitors apart:
+with a private proxy nobody is banned and everyone shares one rate limit; a public proxy or CDN outside that range
+could be banned itself. Never publish port 8081.
 
 ### Backups
 

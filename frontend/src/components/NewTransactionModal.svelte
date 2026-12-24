@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
   import { createEventDispatcher, onMount } from 'svelte';
   import { catStyle } from '../utils/categoryColor.svelte.js';
@@ -62,13 +64,14 @@
         amount: finalAmount,
         category: category || null, transaction_type: transactionType
       });
+      toast($t('Opération créée'));
       dispatch('created');
     } catch (e) { error = e.message; }
     finally { loading = false; }
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} onkeydown={(e) => e.key === 'Escape' && handleOverlayClick()} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Nouvelle opération')}</h2>
     {#if error}<div class="error-banner">{error}</div>{/if}

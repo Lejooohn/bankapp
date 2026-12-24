@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
+  import { toast } from '../lib/toast.ts';
   import { self } from '../lib/events';
 
   import { createEventDispatcher } from 'svelte';
@@ -56,11 +58,13 @@
         if (colorChanged || renamed) rememberCategoryLook(finalName, { color });
         if (pickedIcon || renamed) rememberCategoryLook(finalName, { icon });
         close();
+        toast($t('Catégorie modifiée'));
         dispatch('updated');
       } else {
         await api.post(`/api/accounts/${account.id}/categories`, { name: categoryName.trim(), color, icon });
         rememberCategoryLook(categoryName.trim(), { color, icon });
         close();
+        toast($t('Catégorie créée'));
         dispatch('created');
       }
     } catch (e) {
@@ -77,11 +81,10 @@
 
   function handleKeydown(e) {
     if (e.key === 'Enter') save();
-    if (e.key === 'Escape') close();
   }
 </script>
 
-<div class="modal-backdrop" onclick={self(close)} onkeydown={(e) => e.key === 'Escape' && close()} role="presentation">
+<div class="modal-backdrop" onclick={self(close)} use:escape={close} role="presentation">
   <div class="modal-box" role="dialog" aria-modal="true">
     <!-- Header -->
     <div class="modal-header">

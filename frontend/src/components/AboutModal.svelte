@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
@@ -19,7 +20,7 @@
   });
 </script>
 
-<div class="modal-overlay" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()} role="presentation">
+<div class="modal-overlay" onclick={(e) => e.target === e.currentTarget && onclose()} use:escape={onclose} role="presentation">
   <div class="modal-box" role="dialog" aria-modal="true" style="width:460px;">
     <div class="modal-header">
       <span class="modal-title">{$t('À propos')}</span>

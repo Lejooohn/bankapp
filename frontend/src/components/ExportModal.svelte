@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { self } from '../lib/events';
 
   import { createEventDispatcher } from 'svelte';
@@ -86,7 +87,7 @@
 </script>
 
 <!-- Backdrop -->
-<div class="modal-backdrop" onclick={self(close)} onkeydown={(e) => e.key === 'Escape' && close()} role="presentation">
+<div class="modal-backdrop" onclick={self(close)} use:escape={close} role="presentation">
   <div class="modal-box" role="dialog" aria-modal="true">
     <!-- Header -->
     <div class="modal-header">

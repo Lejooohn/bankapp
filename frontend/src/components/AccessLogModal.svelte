@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escape } from '../lib/escape.ts';
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.ts';
   import * as api from '../lib/api.js';
@@ -38,8 +39,8 @@
   onMount(load);
 </script>
 
-<div class="overlay" onclick={onclose} onkeydown={(e) => e.key === 'Escape' && onclose()} role="presentation">
-  <div class="card" onclick={stopPropagation()} onkeydown={(e) => e.key === 'Escape' && onclose()} role="dialog" aria-modal="true" tabindex="-1">
+<div class="overlay" onclick={onclose} use:escape={onclose} role="presentation">
+  <div class="card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="dialog" aria-modal="true" tabindex="-1">
     <header>
       <h2>{$t("Journal d'accès")}</h2>
       <button class="plain" onclick={onclose}>{$t('Fermer')}</button>
