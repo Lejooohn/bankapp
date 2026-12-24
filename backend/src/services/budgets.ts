@@ -197,11 +197,12 @@ export async function getBudgetsWithProgress(
       ];
       
       let sql = `
-        SELECT COALESCE(SUM(CASE WHEN t.transaction_type = 'Revenu' THEN 0 ELSE ABS(t.amount) END), 0) as total,
+        SELECT COALESCE(SUM(-t.amount), 0) as total,
                 COUNT(*) as count
          FROM transactions t
          WHERE t.account_id = $1
          AND t.deleted_at IS NULL
+         AND t.amount < 0
          AND t.date >= $2
          AND t.date <= $3`;
       

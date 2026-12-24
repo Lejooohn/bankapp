@@ -7,6 +7,12 @@ et la numérotation suit [SemVer](https://semver.org/) (voir `docs/versioning.md
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-24
+
+### Corrigé
+- Sauvegarde manuelle : quand l'export de la base échouait tardivement, l'application pouvait annoncer un succès et garder un fichier vide ou tronqué. Le succès exige maintenant que l'export se soit terminé sans erreur. Vérifiez la taille des sauvegardes manuelles faites avec la 1.4.0 ou avant.
+- Budgets : les revenus et remboursements étaient comptés comme des dépenses (tout montant positif de la période pour un budget sans catégorie). Seul l'argent sorti compte désormais, comme dans les statistiques.
+
 ## [1.4.0] - 2026-12-24
 
 ### Ajouté

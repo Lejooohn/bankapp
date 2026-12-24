@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const query = vi.fn();
 vi.mock('../db.js', () => ({ default: { query: (...args: unknown[]) => query(...args) } }));
 
-const { updateBudget } = await import('./budgets.js');
+const { updateBudget, getBudgetsWithProgress } = await import('./budgets.js');
 
 // Every $n in the SQL must have a matching parameter, and the id/user id must be the last two.
 function placeholders(sql: string): number[] {
@@ -34,5 +34,21 @@ describe('updateBudget parameter binding', () => {
   it('returns null without querying when nothing changes', async () => {
     expect(await updateBudget('b1', {}, 'u1')).toBeNull();
     expect(query).not.toHaveBeenCalled();
+  });
+});
+
+// Without a category, income was added to the spending (only a 'Revenu' type, which no screen offers, was left out).
+describe('budget spending', () => {
+  it('counts money going out only, as the statistics do', async () => {
+    query.mockReset();
+    query.mockImplementation(async (sql: string) => sql.includes('FROM budgets')
+      ? { rows: [{ id: 'b1', amount: 100, period: 'monthly', start_date: '2026-12-01', category_id: null }] }
+      : { rows: [{ total: '40', count: '2' }] });
+    const [budget] = await getBudgetsWithProgress('a1', 'u1');
+    const sql = query.mock.calls[1][0] as string;
+    expect(sql).toContain('SUM(-t.amount)');
+    expect(sql).toContain('AND t.amount < 0');
+    expect(sql).not.toContain('ABS(');
+    expect(budget.current_spent).toBe(40);
   });
 });

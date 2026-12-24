@@ -56,6 +56,17 @@ describe('createManualBackup', () => {
     expect(leftoverFiles).toEqual([]);
   });
 
+  // The output can be complete on disk before the exit code is known: success was reported for a failed dump.
+  it('rejects a dump that fails after closing its output', async () => {
+    await expect(
+      createManualBackup('unused://database', backupDir, 'test-user-id', {
+        command: 'sh',
+        args: ['-c', 'echo partial; exec 1>&-; sleep 0.5; echo lost connection 1>&2; exit 1'],
+      })
+    ).rejects.toThrow(/lost connection/);
+    expect(fs.readdirSync(path.join(backupDir, 'manual'))).toEqual([]);
+  });
+
   it('rejects and removes the partial file when the command does not exist', async () => {
     await expect(
       createManualBackup('unused://database', backupDir, 'test-user-id', {

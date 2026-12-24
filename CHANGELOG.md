@@ -5,6 +5,12 @@ and the version follows [SemVer](https://semver.org/) (see `docs/versioning.md`)
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-24
+
+### Fixed
+- Manual backup: when the database dump failed late, the application could report success and keep an empty or truncated file. Success now requires the dump to have ended without error. Check the size of manual backups made with 1.4.0 or earlier.
+- Budgets: income and refunds were counted as spending (every positive amount of the period for a budget without a category). Only money going out counts now, as in the statistics.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

@@ -7,7 +7,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 
 [![CI](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml/badge.svg)](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/Lejooohn/bankapp)](https://github.com/Lejooohn/bankapp/releases/latest) [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
-**Latest version: 1.4.0** (2026-12-24). [What's new, and what to check before upgrading](CHANGELOG.md#140---2026-12-24)
+**Latest version: 1.4.1** (2026-12-24). [What's new, and what to check before upgrading](CHANGELOG.md#141---2026-12-24)
 
 ## 📸 Screenshots
 

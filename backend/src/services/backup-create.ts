@@ -58,9 +58,20 @@ export function createManualBackup(
       settled = true;
       // Wait for the fd to actually close before unlinking — createWriteStream
       // opens the file as soon as it's constructed, so destroying it doesn't
-      // guarantee the file (even if empty) exists on disk yet.
-      out.once('close', () => fs.unlink(filePath, () => reject(err)));
+      // guarantee the file (even if empty) exists on disk yet. It may also be closed already.
+      const remove = () => fs.unlink(filePath, () => reject(err));
+      if (out.closed) return remove();
+      out.once('close', remove);
       out.destroy();
+    };
+
+    // A backup is good only when the dump exited with 0 AND the file is written; either can come first.
+    let dumped = false;
+    let written = false;
+    const succeed = () => {
+      if (settled || !dumped || !written) return;
+      settled = true;
+      resolve({ filename, sizeBytes: fs.statSync(filePath).size });
     };
 
     const dump = spawn(command, args, {
@@ -71,17 +82,17 @@ export function createManualBackup(
     dump.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
     dump.on('error', fail);
     dump.on('close', (code) => {
-      if (code !== 0) fail(new Error(`${command} exited with code ${code}: ${stderr.trim()}`));
+      if (code !== 0) return fail(new Error(`${command} exited with code ${code}: ${stderr.trim()}`));
+      dumped = true;
+      succeed();
     });
 
     const gzip = zlib.createGzip();
     const out = fs.createWriteStream(filePath);
     out.on('error', fail);
     out.on('finish', () => {
-      if (settled) return;
-      settled = true;
-
-      resolve({ filename, sizeBytes: fs.statSync(filePath).size });
+      written = true;
+      succeed();
     });
 
     // Encrypted at rest: nonce is written to `out` up front, gzip'd dump bytes flow
