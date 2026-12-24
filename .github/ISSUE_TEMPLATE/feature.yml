@@ -1,0 +1,38 @@
+name: Feature request
+description: An idea or an improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: You can write in English or French. Never paste real bank data, passwords or keys.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Import
+        - Transactions
+        - Budgets
+        - Rules and categories
+        - Scheduler
+        - Statistics
+        - Backups
+        - Security and sign-in
+        - Installation
+        - Interface
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The problem it would solve
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you picture it
+    validations:
+      required: false

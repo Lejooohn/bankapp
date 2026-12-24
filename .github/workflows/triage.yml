@@ -1,0 +1,20 @@
+name: Issue triage
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      # The issue text is read as data from the event, never written into a command.
+      - uses: actions/github-script@v7
+        with:
+          script: await require('./.github/scripts/triage.js')({ github, context })
