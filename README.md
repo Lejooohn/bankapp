@@ -5,7 +5,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 > **Self-hosted and free.** BankApp is software you run yourself. It is not a bank, it does not connect to bank accounts, and it sends your data nowhere.
 > You are responsible for the server, the backups and the `ENCRYPTION_KEY` that protects them.
 
-![BankApp UI](https://img.shields.io/badge/Status-Production-green) ![License](https://img.shields.io/badge/License-AGPL--3.0-blue)
+[![CI](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml/badge.svg)](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/Lejooohn/bankapp)](https://github.com/Lejooohn/bankapp/releases/latest) [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
 **Latest version: 1.4.0** (2026-12-24). [What's new, and what to check before upgrading](CHANGELOG.md#140---2026-12-24)
 
@@ -76,8 +76,13 @@ cp .env.example .env   # or create it by hand — see Configuration
 # At minimum, set POSTGRES_PASSWORD and ENCRYPTION_KEY; both are required, the
 # stack refuses to start without them. ENCRYPTION_KEY must not be all zeros.
 
+# Create the database volume and the network, once. Compose does not create them, so that a mistyped name
+# can never start the app on an empty database. Use your names if you changed them in .env.
+docker volume create bankapp-pgdata
+docker network create bankapp-net
+
 # Build and start containers (Postgres, backend, frontend, backup sidecar)
-docker-compose up -d --build
+docker compose up -d --build
 
 # Wait ~15 seconds for healthchecks, then open:
 # Frontend: http://localhost:5173 (WEB_PORT)
@@ -88,12 +93,10 @@ docker-compose up -d --build
 
 **First login:** the very first account is created via the registration screen when the database is empty, and it is the admin. Every subsequent account must be created by an admin from the user management panel.
 
-Outside production (`NODE_ENV` not `production`), an empty database also gets a development account named `admin` with the password `admin`. It has the `user` role, not the admin role, and it is never created in production. Change or remove it before exposing a development instance.
-
 ### Stopping
 
 ```bash
-docker-compose down
+docker compose down
 ```
 
 ---
@@ -300,7 +303,7 @@ bankapp/
 │   │   │   └── theme.ts              # Dark/light mode
 │   │   └── utils/categoryColor.js
 │   ├── public/theme-init.js          # Theme applied before first paint (no inline script)
-│   ├── deploy/                       # nginx template and security headers (production image)
+│   ├── deploy/                       # nginx template, security headers and scanner bans (production image)
 │   ├── Dockerfile                    # Development image (Vite)
 │   ├── Dockerfile.prod               # Production image (vite build, nginx)
 │   └── package.json
@@ -441,8 +444,8 @@ To turn it off, enter your password and a current code (or a recovery code). If 
 ## 🐛 Troubleshooting
 
 ### "Unable to contact server" Error
-- Check backend logs: `docker-compose logs backend`
-- Ensure PostgreSQL is running: `docker-compose ps`
+- Check backend logs: `docker compose logs backend`
+- Ensure PostgreSQL is running: `docker compose ps`
 - Verify `DATABASE_URL` / `POSTGRES_PASSWORD` are correct in `.env`
 
 ### Stack Won't Start / "POSTGRES_PASSWORD must be set"
@@ -457,7 +460,7 @@ To turn it off, enter your password and a current code (or a recovery code). If 
 - A BankPerfect export needs its 8 columns, in the order given in "Import a Bank Statement", and DD/MM/YYYY dates
 
 ### Login Issues
-- New installs outside production: the development account `admin` / `admin` exists (see Quick Start; it is not an admin), or register the first account if the database is empty
+- New install: register the first account on the sign-in screen; it is the admin
 - After the first account exists, only an admin can create new users — ask an admin to add you from the user management panel
 - 5 login requests from the same address within 30 minutes return `429`. Five wrong passwords for one username from one address do the same for that pair. Both are in memory and reset when the backend restarts. There is no lockout for other clients.
 - Passwords must be at least 12 characters with an uppercase letter, a lowercase letter, and a digit
@@ -479,9 +482,9 @@ To turn it off, enter your password and a current code (or a recovery code). If 
 - Use search to filter transactions (faster)
 
 ### Database Migration Failed
-- Check PostgreSQL logs: `docker-compose logs postgres`
+- Check PostgreSQL logs: `docker compose logs postgres`
 - Ensure database user has permissions
-- Delete and recreate containers if necessary: `docker-compose down -v && docker-compose up -d`
+- Restore the last backup if the database is damaged: see `docs/RESTORE_RUNBOOK.md`
 
 ---
 
@@ -502,13 +505,10 @@ git checkout -b feature/my-feature
 
 3. **Make Changes & Test:**
 ```bash
-docker-compose up -d --build
-# Dev stack: the frontend container keeps its node_modules in the image. After a change to
-# frontend/package.json (or backend/package.json), rebuild that service, or Vite cannot resolve the new package:
-#   docker-compose --env-file .env.local -f docker-compose.local.yml up -d --build frontend
+docker compose up -d --build
 # Make changes, test locally
-cd backend && npx tsc --noEmit && npm test   # type check, then 211 Vitest tests
-cd shared && npm test                        # 45 tests: calendar and budget rules
+cd backend && npx tsc --noEmit && npm test   # type check, then the Vitest tests
+cd shared && npm test                        # calendar and budget rules
 cd frontend && npm run build                 # no frontend test runner yet; the build must pass
 ```
 
@@ -541,7 +541,7 @@ git push origin feature/my-feature
 - [ ] Real-time WebSocket sync for multi-tab updates
 - [ ] Advanced exports (QuickBooks, YNAB integration)
 - [ ] Budget alerts (notify when approaching/exceeding a budget)
-- [ ] Broader automated test coverage (the backend has 211 Vitest tests, including route tests through the real app for auth, restore and transactions; the frontend has none, only build checks)
+- [ ] Broader automated test coverage (the backend has route tests through the real app; the frontend has none, only build checks)
 - [ ] OpenAPI/Swagger documentation
 - [ ] SSO / OAuth login (in addition to the existing username/password auth)
 - [ ] Email notifications
