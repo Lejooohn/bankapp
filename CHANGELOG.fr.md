@@ -7,6 +7,12 @@ et la numérotation suit [SemVer](https://semver.org/) (voir `docs/versioning.md
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
+### Ajouté
+- Données d'essai : `node dist/demo.js` dans le conteneur de l'API remplit une instance vide avec un compte fictif (mot de passe aléatoire, affiché une fois) et écrit un relevé OFX et un CSV pour essayer l'import. La commande refuse de s'exécuter dès qu'un utilisateur existe.
+- `docker-compose.quickstart.yml` : une pile pour essayer BankApp à partir d'images publiées, accessible depuis la machine seulement. Le dépôt public les publie à chaque tag de version, après un essai réel de la pile. Voir « Try it » dans le README.
+
 ## [1.4.1] - 2026-12-24
 
 ### Corrigé

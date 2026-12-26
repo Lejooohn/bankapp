@@ -12,6 +12,7 @@ import {
   readCookie, deviceCookieHeader, clearDeviceCookieHeader,
   DEVICE_COOKIE, MFA_CHALLENGE_TTL_MS, MFA_MAX_ATTEMPTS, TRUSTED_DEVICE_TTL_MS,
 } from '../services/mfa.js';
+import { lockRegistration, insertUser } from '../services/user-create.js';
 
 const router = express.Router();
 
@@ -73,9 +74,7 @@ router.post('/api/auth/register', async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    // One registration at a time: without this, two requests on an empty instance both see "no user yet",
-    // pass the unauthenticated bootstrap and both become admin.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('bankapp-register'))");
+    await lockRegistration(client);
 
     const refusal = await registrationRefusal(client, req.headers.authorization);
     if (refusal) {
@@ -83,20 +82,13 @@ router.post('/api/auth/register', async (req, res) => {
       return res.status(refusal.status).json({ error: refusal.error });
     }
 
-    const result = await client.query(
-      // The first account of an empty instance is its admin (registration is closed to anyone else after it).
-      `INSERT INTO users (username, password_hash, email, role)
-       VALUES ($1, $2, $3, CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'admin' ELSE 'user' END)
-       RETURNING id, username, email`,
-      [username, passwordHash, email || null]
-    );
+    const user = await insertUser(client, username, passwordHash, email || null);
     await client.query('COMMIT');
 
-    if (result.rows.length === 0) {
+    if (!user) {
       return res.status(500).json({ error: 'Failed to create user' });
     }
 
-    const user = result.rows[0];
     const token = generateToken();
     const tokenHash = hashTokenForStorage(token);
 

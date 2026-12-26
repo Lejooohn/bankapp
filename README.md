@@ -7,7 +7,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 
 [![CI](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml/badge.svg)](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/Lejooohn/bankapp)](https://github.com/Lejooohn/bankapp/releases/latest) [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
-**Latest version: 1.4.1** (2026-12-24). [What's new, and what to check before upgrading](CHANGELOG.md#141---2026-12-24)
+**Latest version: 1.5.0** (2026-12-26). [What's new, and what to check before upgrading](CHANGELOG.md#150---2026-12-26)
 
 ## 📸 Screenshots
 
@@ -55,6 +55,26 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 - **Multi-Language** – French (FR) and English (EN) fully supported
 - **Dark/Light Mode** – Persistent theme preference, with optional automatic day/night scheduling
 - **Responsive Design** – Works on desktop and tablet
+
+---
+
+## 🧪 Try it
+
+Published images and a demo account, from version 1.5.0. You need Docker with Compose, Git and `openssl`.
+
+```bash
+git clone https://github.com/Lejooohn/bankapp.git bankapp-try
+cd bankapp-try
+[ -e .env ] || printf 'POSTGRES_PASSWORD=%s\nENCRYPTION_KEY=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+docker compose -f docker-compose.quickstart.yml up -d --wait
+docker compose -f docker-compose.quickstart.yml exec backend node dist/demo.js
+```
+
+The last command prints the password of the `demo` account, once. Open http://localhost:5173, sign in, open the demo account, then import `quickstart-backups/demo-statement.ofx`: you will see lines already known, scheduled operations the bank confirms, and new lines sorted by your rules. Import `demo-statement.csv` afterwards: lines the OFX file already brought are recognized.
+
+The trial answers on this machine only. To open it under another address (a server, a NAS), add `WEB_BIND=0.0.0.0` and `CORS_ORIGINS=http://<address>:5173` to `.env`, after the demo command or your own registration: the first account is the administrator.
+
+`docker compose -f docker-compose.quickstart.yml down -v` removes the trial and its database. For a lasting install, follow Quick Start below.
 
 ---
 

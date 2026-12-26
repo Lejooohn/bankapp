@@ -1,0 +1,98 @@
+# Try BankApp: published images, nothing to build, nothing to create by hand. Two values in .env are enough:
+# POSTGRES_PASSWORD and ENCRYPTION_KEY (see "Try it" in the README).
+# Reachable from this machine only. docker-compose.yml is the stack for a lasting install.
+name: bankapp-quickstart
+
+x-backup-policy: &backup-policy
+  SCHEDULE: "0 23 * * *"
+  BACKUP_KEEP_DAYS: 7
+  BACKUP_KEEP_WEEKS: 4
+  BACKUP_KEEP_MONTHS: 6
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bankapp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: bankapp
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U bankapp']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${BANKAPP_IMAGE:-ghcr.io/lejooohn/bankapp}-api:${BANKAPP_VERSION:-1.5.0}
+    restart: unless-stopped
+    environment:
+      <<: *backup-policy
+      TZ: ${TZ:-Europe/Paris}
+      NODE_ENV: production
+      DATABASE_URL: postgresql://bankapp:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/bankapp
+      PORT: 3000
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+      # Addresses the browser may use. Opening the app under another one (LAN address, domain) needs it here.
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${WEB_PORT:-5173},http://127.0.0.1:${WEB_PORT:-5173}}
+      BACKUP_DIR: /backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/health || exit 1']
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
+    volumes:
+      # Its own folder: a trial started next to a lasting install must never write into its backups.
+      - ./quickstart-backups:/backups
+      - access_logs:/var/log/bankapp
+
+  frontend:
+    image: ${BANKAPP_IMAGE:-ghcr.io/lejooohn/bankapp}-web:${BANKAPP_VERSION:-1.5.0}
+    restart: unless-stopped
+    ports:
+      # This machine only: the first account created is the administrator. WEB_BIND=0.0.0.0 opens it to the network.
+      - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-5173}:8080'
+    environment:
+      TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:-172.16.0.0/12}
+    volumes:
+      - access_logs:/var/log/bankapp
+      - ban_state:/var/lib/bankapp-bans
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backup:
+    image: prodrigestivill/postgres-backup-local:18-alpine
+    restart: unless-stopped
+    environment:
+      <<: *backup-policy
+      TZ: ${TZ:-Europe/Paris}
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: bankapp
+      POSTGRES_USER: bankapp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      # Its own folder: a trial started next to a lasting install must never write into its backups.
+      - ./quickstart-backups:/backups
+    tmpfs:
+      - /var/lib/postgresql
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -f http://127.0.0.1:8080/ || exit 1']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  postgres_data:
+  access_logs:
+  ban_state:

@@ -286,3 +286,59 @@ describe('trusted proxy range', () => {
     expect(deployment).toMatch(/every Docker (bridge|network)/i);
   });
 });
+
+describe('docker-compose.quickstart.yml (try it)', () => {
+  const quickstart = read(`${ROOT}docker-compose.quickstart.yml`);
+  const version = read(`${ROOT}VERSION`).trim();
+
+  it('publishes one port, on this machine only unless asked otherwise', () => {
+    expect(quickstart.match(/^\s+ports:/gm)).toHaveLength(1);
+    expect(quickstart).toContain("- '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-5173}:8080'");
+  });
+
+  it('allows the local origins without any setting', () => {
+    expect(quickstart).toContain('CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${WEB_PORT:-5173},http://127.0.0.1:${WEB_PORT:-5173}}');
+  });
+
+  it('pulls the images of this version and builds nothing', () => {
+    expect(quickstart).toContain(`-api:\${BANKAPP_VERSION:-${version}}`);
+    expect(quickstart).toContain(`-web:\${BANKAPP_VERSION:-${version}}`);
+    expect(quickstart).not.toMatch(/^\s+build:/m);
+  });
+
+  it('needs nothing created by hand', () => {
+    expect(quickstart).not.toContain('external:');
+  });
+
+  it('keeps the backup policy of the main stack', () => {
+    const policy = (compose: string) => compose.match(/x-backup-policy: &backup-policy\n(?:  .*\n)+/)![0];
+    expect(policy(quickstart)).toBe(policy(read(`${ROOT}docker-compose.yml`)));
+  });
+
+  it('writes into its own backup folder, never into the one of a lasting install', () => {
+    expect(quickstart).not.toContain('./backups:');
+    expect(quickstart.match(/- \.\/quickstart-backups:\/backups/g)).toHaveLength(2);
+  });
+});
+
+describe('.github/workflows/images.yml (published images)', () => {
+  const workflow = read(`${ROOT}.github/workflows/images.yml`);
+
+  it('runs for version tags of the public repository only', () => {
+    expect(workflow).toContain("tags: ['v*']");
+    expect(workflow).toContain("if: github.repository == 'Lejooohn/bankapp'");
+  });
+
+  it('publishes only after the quickstart was tried for real', () => {
+    const tried = workflow.indexOf('scripts/smoke-quickstart.py');
+    expect(tried).toBeGreaterThan(-1);
+    expect(workflow.indexOf('push: true')).toBeGreaterThan(tried);
+    expect(workflow.indexOf('docker/login-action')).toBeGreaterThan(tried);
+  });
+
+  it('runs third-party actions at a fixed commit, since it can publish images', () => {
+    const thirdParty = [...workflow.matchAll(/uses: (?!actions\/)(\S+)/g)].map(m => m[1]);
+    expect(thirdParty.length).toBeGreaterThan(0);
+    for (const action of thirdParty) expect(action).toMatch(/@[0-9a-f]{40}$/);
+  });
+});

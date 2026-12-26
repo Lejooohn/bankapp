@@ -26,4 +26,6 @@ s = s.replace('## [Unreleased]\n', f'## [Unreleased]\n\n## [{new}] - {date}\n', 
 open(path, 'w', encoding='utf-8').write(s)
 PY
 printf '%s\n' "$NEW" > "$ROOT/VERSION"
+# The quickstart pulls the images of one version (checked by backend/src/config/infra.test.ts).
+sed -i "s/\${BANKAPP_VERSION:-[0-9.]*}/\${BANKAPP_VERSION:-$NEW}/g" "$ROOT/docker-compose.quickstart.yml"
 echo "$CURRENT -> $NEW"

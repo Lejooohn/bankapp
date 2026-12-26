@@ -59,3 +59,4 @@ docker-compose.override.yml
 
 # Values that identify the private deployment (read by backend/src/config/private-values.test.ts)
 .private-values.json
+quickstart-backups/

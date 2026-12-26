@@ -5,6 +5,12 @@ and the version follows [SemVer](https://semver.org/) (see `docs/versioning.md`)
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
+### Added
+- Demo data: `node dist/demo.js` in the API container fills an empty instance with a demo account (random password, shown once) and writes an OFX and a CSV statement to try the import with. It refuses to run once a user exists.
+- `docker-compose.quickstart.yml`: a stack to try BankApp from published images, reachable from the machine itself only. The public repository publishes them for each version tag, after trying the quickstart for real. See "Try it" in the README.
+
 ## [1.4.1] - 2026-12-24
 
 ### Fixed
