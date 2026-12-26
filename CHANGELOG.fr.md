@@ -7,6 +7,10 @@ et la numérotation suit [SemVer](https://semver.org/) (voir `docs/versioning.md
 
 ## [Unreleased]
 
+### Modifié
+
+- Le README existe en deux langues (`README.md`, `README.fr.md`). Son guide suit l'interface actuelle : noms des boutons, sauvegardes, export, échéancier et projection.
+
 ## [1.5.0] - 2026-12-26
 
 ### Ajouté

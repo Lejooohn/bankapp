@@ -5,6 +5,10 @@ and the version follows [SemVer](https://semver.org/) (see `docs/versioning.md`)
 
 ## [Unreleased]
 
+### Changed
+
+- The README is now in two languages (`README.md`, `README.fr.md`). Its usage guide follows the current interface: button names, backups, export, scheduler and projection.
+
 ## [1.5.0] - 2026-12-26
 
 ### Added

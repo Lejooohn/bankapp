@@ -1,5 +1,7 @@
 # BankApp 💰
 
+**English** | [Français](README.fr.md)
+
 A powerful personal finance management platform to organize, categorize, and analyze your bank transactions across multiple accounts.
 
 > **Self-hosted and free.** BankApp is software you run yourself. It is not a bank, it does not connect to bank accounts, and it sends your data nowhere.
@@ -11,15 +13,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 
 ## 📸 Screenshots
 
-The screenshots use a fictional demo account (names, amounts and dates are invented). Account names come from the demo data.
-
-**Français**
-
-| Login | Transactions | Budgets | Statistics |
-|---|---|---|---|
-| ![Connexion](docs/screenshots/1.4.0/fr-login.png) | ![Opérations](docs/screenshots/1.4.0/fr-operations.png) | ![Budgets](docs/screenshots/1.4.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.4.0/fr-statistics.png) |
-
-**English**
+The screenshots use a fictional demo account (names, amounts and dates are invented). The interface is available in French and English.
 
 | Login | Transactions | Budgets | Statistics |
 |---|---|---|---|
@@ -36,8 +30,9 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 - **Transaction Search** – Accent-insensitive search across merchant names and details
 - **Recurring Transactions** – Schedule and track monthly, quarterly, semi-annual, and annual expenses
 - **Budgets** – Set spending limits per category/account (daily, weekly, monthly, or yearly period) with a custom color per budget
-- **Financial Statistics** – 12-month trends, expense breakdown by category, savings rate analysis
-- **Soft Delete** – Transactions go to trash for 30 days before permanent deletion (recovery window)
+- **Financial Statistics** – Monthly income and expenses over 12 months, expenses by category, top 10 categories
+- **Monthly Projection** – Forecast balance from your scheduled operations, with the lowest point ahead
+- **Soft Delete** – Transactions go to trash for 30 days and can be restored; older ones are purged when the server starts
 - **Transfers** – Record transfers between your own accounts
 - **Backup & Restore** – Every user can snapshot their own account data on demand; admins can additionally create/download full-database backups. Restore transactions, categories, rules, or the scheduler to the current account (with an automatic safety snapshot first) or to a brand-new account. All backups are encrypted at rest (see Security below).
 
@@ -123,24 +118,27 @@ docker compose down
 
 ## 📖 Usage Guide
 
+Button names below are those of the English interface. Switch language at the bottom of the left sidebar.
+
 ### 1. Create Your First Account
 
-1. Click **"Nouveau compte"** (New Account)
-2. Enter account name (e.g., "Checking Account")
-3. Optionally add bank name and description
-4. Click **"Créer le compte"** (Create Account)
+1. Click **"New account"**
+2. Enter the account name (e.g., "Checking Account")
+3. Optionally add the bank name and a description
+4. Click **"Create account"**
 
-The account appears in the left sidebar. Click to view transactions.
+The account appears in the left sidebar. Click it to view its transactions.
 
 ### 2. Import a Bank Statement
 
-1. In an account, click **"Importer un relevé"** (Import a statement)
+1. Open the account menu (⋮) and click **"Import a statement"** (not offered for savings accounts)
 2. Select an OFX file, a CSV from your bank or a BankPerfect export. Prefer OFX when your bank offers it: there is nothing to set up
-3. For a bank CSV, check the proposed columns; they are kept for the next files of the account. A BankPerfect export is recognized when it has these columns, in this order: `Date`, `Mode` (operation type), `Tiers`, `Détails`, `Catégorie`, `Sous-catégorie`, `Montant`, `Pointage` (`P` = reconciled). The first line is the header and is not read.
+3. For a bank CSV, check the proposed columns; they are kept for the next files of the account
 4. Check the preview: new lines are ticked, lines already in the account are not. Nothing is written yet
-5. Click **"Importer"** (Import)
+5. Click **"Import"**
 
-**BankPerfect Format Example:**
+**BankPerfect exports** are recognized when they have these columns, in this order: date, operation type, merchant, details, category, sub-category, amount, reconciliation flag (`P` = reconciled). BankPerfect writes these headers and operation types in French, and the importer expects them as written. The first line is the header and is not read.
+
 ```
 Date;Mode;Tiers;Détails;Catégorie;Sous-catégorie;Montant;Pointage
 15/01/2026;Carte;Amazon;Purchase;Shopping;;-49,99;P
@@ -148,58 +146,52 @@ Date;Mode;Tiers;Détails;Catégorie;Sous-catégorie;Montant;Pointage
 ```
 
 - Dates are `DD/MM/YYYY`. Amounts accept a decimal comma or point and thousands separators (`1 234,56`, `1.234,56`). `1.234` is refused, because it can be read two ways.
-- The sign written in the file is used. In a file without signs, the type decides (`Carte`, `Prélèvement`, `Virement émis`, `Retrait DAB`, `Chèque émis` are expenses; `Versement`, `Virement reçu`, `Dépôt de chèque`, `Solde initial` are income); any other type needs a `+` or `-`.
+- The sign written in the file is used. In a file without signs, the operation type decides: `Carte` (card), `Prélèvement` (direct debit), `Virement émis` (outgoing transfer), `Retrait DAB` (cash withdrawal) and `Chèque émis` (cheque written) are expenses; `Versement` (deposit), `Virement reçu` (incoming transfer), `Dépôt de chèque` (cheque deposit) and `Solde initial` (opening balance) are income. Any other type needs a `+` or `-`.
 - One unreadable line refuses the whole file, with the line numbers. Lines with no date or no amount are skipped and reported.
 
 ### 3. Categorize Transactions
 
 #### Manual Categorization
-- Click on a transaction's **"Catégorie"** (Category) field
-- Select or create a new category
-- Changes save automatically
+- Click the category of a transaction
+- Select or create a category
+- The change is saved at once
 
 #### Auto-Categorization with Rules
-1. Go to **"Règles"** (Rules) tab
-2. Click **"Nouvelle règle"** (New Rule)
-3. Enter patterns (pipe-delimited, e.g., `Amazon|AWS|Amazon Prime`)
-4. Select target category
-5. Click **"Appliquer aux opérations"** (Apply to Transactions)
-6. Preview which transactions match, then confirm
+1. Open **"Rules"**
+2. Click **"New rule"**
+3. Enter the merchant or details patterns (pipe-delimited, e.g., `Amazon|AWS|Amazon Prime`)
+4. Select the target category and click **"Create rule"**
+5. Click **"Apply all rules"**, check which transactions match, then confirm
 
-Rules apply to the `Tiers` (merchant) and `Details` fields. Matching is **accent-insensitive** (e.g., "Crédit" matches "credit").
+Matching is **accent-insensitive** (e.g., "Crédit" matches "credit").
 
 ### 4. Track Recurring Expenses
 
-1. Go to **"Échéancier"** (Scheduler)
-2. Click **"Nouvelle échéance"** (New Scheduled Transaction)
+1. Open **"Scheduler"**
+2. Click **"New scheduled transaction"**
 3. Configure:
    - **Description** – What is this expense?
    - **Amount** – Positive (income) or negative (expense)
-   - **Frequency** – Monthly, Quarterly, Semi-annual, Annual
-   - **Day of Month** – Which day (1-31, auto-adjusts if month is shorter)
-   - **Start Date** – When does it start?
-   - **Shift if Weekend** – Automatically move to next Monday if it falls on weekend?
-4. Click **"Créer l'échéance"** (Create)
+   - **Frequency** – Monthly, quarterly, semi-annual, annual
+   - **Day of month** – 1 to 31, adjusted when the month is shorter
+   - **Start date** and optional **end date**
+   - **Weekend shift** – Move to the following Monday when the date falls on a weekend
+4. Save
 
-The scheduler shows an interactive calendar with:
-- Upcoming occurrences highlighted
-- Completed/pending counts, and the amount left to pay (or receive) when the end date is known
-- A **"Générer pour le mois prochain"** (Generate Next Month) button to auto-create transactions
+The scheduler shows the monthly totals and the list of scheduled transactions, with the amount left to pay (or receive) when the end date is known. **"Generate operations for next month"** offers a **Simulation**, which records nothing, or a **Real insertion**, which creates the transactions and moves the due dates forward.
 
 ### 5. Set a Budget
 
-1. Go to **"Budgets"**
-2. Click **"Nouveau budget"**
-3. Configure a name, amount, currency, period (daily/weekly/monthly/yearly), optional category and color, and an optional end date
-4. Track spending against the budget from the same view
+1. Open **"Budgets"**
+2. Click **"New Budget"**
+3. Set a name, amount, currency, period (daily/weekly/monthly/yearly), optional category and color, and an optional end date
+4. Follow spending against the budget in the same view
 
-### 6. View Statistics
+### 6. View Statistics and Projection
 
-Click **"Statistiques"** (Statistics) to see:
-- **KPIs**: Reconciled balance, pending balance, initial/final balance
-- **Monthly Averages**: Income, expenses, savings rate
-- **12-Month Trends**: Balance evolution, income vs. expenses
-- **Expense Breakdown**: Pie chart by category with top categories listed
+- The account header shows the current and reconciled balances.
+- **"Statistics"** shows income and expenses over the last 12 months (transfers excluded), monthly averages, expenses by category and the top 10 categories.
+- **"Monthly projection"** shows the forecast balance and its lowest point, from the scheduled transactions.
 
 ---
 
@@ -250,11 +242,10 @@ PORT=3000
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-### Language & Theme Persistence
+### Language & Theme
 
-- **Language** (FR/EN) and **Dark/Light Mode** are automatically saved to browser localStorage
-- Changes persist across sessions
-- Toggle using the buttons in the top-right corner of the dashboard
+- **Language** (French/English) and **theme** (light/dark, with an optional day/night schedule) are chosen at the bottom of the left sidebar
+- Both are kept across sessions
 
 ---
 
@@ -390,7 +381,7 @@ could be banned itself. Never publish port 8081.
 
 ### Backups
 
-Automated daily/weekly/monthly PostgreSQL backups run on the schedule configured on the `backup` service (default `SCHEDULE` in `docker-compose.yml`), stored under `./backups/{daily,weekly,monthly}`. A background sweep inside the backend encrypts any new plaintext dump it finds there within 15 minutes. Any authenticated user can also snapshot their own account on demand; admins can additionally create, download, restore and delete full-database backups from the UI (manual ones are stored under `./backups/manual` and kept 30 days). The Backups dialog shows every level and the policy applied, which is set once in `x-backup-policy` (`docker-compose.yml`). See **Security** below for details.
+Automated daily/weekly/monthly PostgreSQL backups run on the schedule configured on the `backup` service (default `SCHEDULE` in `docker-compose.yml`), stored under `./backups/{daily,weekly,monthly}` (or your `BACKUP_DIR`). A background sweep inside the backend encrypts any new plaintext dump it finds there within 15 minutes. Any signed-in user can also copy their own account on demand; admins can create, download, restore and delete full-database backups from the interface (manual ones are stored under `./backups/manual` and kept 30 days). The Backups dialog shows every level and the policy applied, which is set once in `x-backup-policy` (`docker-compose.yml`). See **Security** below for details.
 
 `bash scripts/backup.sh` (run from the project folder) makes an extra encrypted dump in `backups/manual/`. There is no automated restore test: see `docs/RESTORE_RUNBOOK.md` to test a restore by hand.
 
@@ -400,60 +391,61 @@ Automated daily/weekly/monthly PostgreSQL backups run on the schedule configured
 
 ### Export Transactions
 
-1. Select transactions (or **"Tout sélectionner"** for all)
-2. Click **"Exporter"** (Export) button
-3. Choose format and date range
-4. Download as CSV or PDF
+1. Open an account, filter or search if you want to narrow the export
+2. Click the **"Export"** icon above the list
+3. Choose the period
+4. Click **CSV** or **PDF**
 
 ### Reconcile Transactions
 
-Click the **"Pointé"** (Reconciled) checkbox on each transaction to mark it as reconciled. This affects the "Solde pointé" (Reconciled Balance) KPI.
+Tick a transaction to mark it as reconciled. This changes the **"Reconciled balance"**. The **"Pending"** button lists what is left to check.
 
 ### Restore Deleted Transactions
 
-1. Go to **"Corbeille"** (Trash)
-2. Select transactions to restore
-3. Click **"Restaurer"** (Restore)
-4. Transactions go back to their original account
+1. Click the **"Trash"** icon above the list
+2. Select the transactions
+3. Click **"Restore"**
 
-*Note: Transactions are permanently deleted after 30 days.*
+*Deleted transactions can be restored for 30 days.*
 
-### Set Default Account
+### Set the Default Account
 
-1. Click the account menu (⋮)
-2. Click the star icon (☆ → ⭐) to set as default
-3. Default account loads automatically when you open the app
+1. Open the account menu (⋮)
+2. Click **"Set as default"**
+
+The default account opens when you start the app.
 
 ### Back Up Your Own Data
 
-1. Select an account, then click the **Backup** widget in the left sidebar to expand it
-2. Click **"Sauvegarder mes données"** to snapshot this account's categories, rules, schedules, and transactions on demand
-3. Every user can do this for their own accounts; it doesn't require admin rights
+1. Select an account, then click **"Backups"** in the left sidebar
+2. Click **"Create now"**: the account's transactions, categories, rules and scheduled transactions are copied
 
-### Create/Download a Full Database Backup (Admin Only)
+No admin rights are needed. Only the most recent copies of each account are kept.
 
-1. As an admin, expand the **Backup** widget and click **"Sauvegarder maintenant"** to trigger a full `pg_dump` of the entire database
-2. Download it for offline/off-site storage — the download is decrypted on the fly into a plain, restorable `.sql.gz`
-3. Regular users cannot create, list, or download full-database backups, since they contain every user's data
+### Create and Download a Full Database Backup (Admin Only)
+
+1. Click **"Backups"**, then **"Create now"**: the whole database is dumped
+2. Use the download icon to keep a copy off the server. The download is decrypted on the fly into a plain `.sql.gz`
+
+Regular users cannot create, list or download full-database backups, since they contain every user's data.
 
 ### Restore from a Backup
 
-1. Select an account, then click the **Backup** widget in the left sidebar to expand it
-2. Pick a backup (or a "Avant restauration" safety snapshot) and click **"Restaurer"**
-3. Choose which data to restore (Opérations, Catégories, Règles, Échéancier)
-4. Choose a destination:
-   - **Nouveau compte** – restores into a brand-new account, leaving everything else untouched (safe to try)
-   - **Compte actuel** – overwrites the selected data on the current account; type `RESTAURER` to confirm
-5. Restoring onto the current account automatically saves a safety snapshot first, so you can undo the restore by restoring that snapshot afterward
+1. Select the account, then click **"Backups"**
+2. Click the restore icon on a copy
+3. **Account copy:** it replaces the account's data as a whole. Type `RESTORE` to confirm
+4. **Full database backup (admin):** choose the data (transactions, categories, rules, scheduler) and the destination:
+   - **New account (risk-free)** – leaves everything else untouched
+   - **Current account** – replaces the chosen data; type `RESTORE` to confirm
 
-*Safety snapshots are scoped to the account they were taken from and can only be restored back onto that same account. Full database dumps can be restored only by an admin, because they contain every user's data; a regular user restores only their own rows from them.*
+Before replacing data, BankApp keeps a copy of it: **"Go back before a restore"** undoes a restore. A restore only ever writes the data of the person who runs it.
 
 ### Turn On Two-Step Verification
 
-1. Open the profile menu and choose **Double authentification** (available once you are signed in).
+1. Open the profile menu and choose **"Two-step verification"**.
 2. Enter your password, then scan the QR code with an authenticator app (Google Authenticator, Aegis, 1Password…), or type the key shown below it.
 3. Enter the 6-digit code the app shows. You get ten recovery codes: download the text file and store it outside this computer. Each code works once.
-4. From now on, signing in asks for a code. Tick **Se souvenir de cet appareil pendant 20 jours** to skip the step on this browser for 20 days.
+4. From now on, signing in asks for a code. Tick **"Remember this device for 20 days"** to skip the step on this browser for 20 days.
 
 To turn it off, enter your password and a current code (or a recovery code). If you lose your phone and your recovery codes, an admin can reset the factor with `POST /api/admin/users/:id/mfa/reset` (there is no button for it in the interface yet).
 
@@ -476,30 +468,29 @@ To turn it off, enter your password and a current code (or a recovery code). If 
 
 ### Transactions Not Importing
 - Prefer the OFX file when your bank offers one
-- For a CSV, use **"Modifier les colonnes"** in the preview: a wrong date format or amount column is the usual cause
+- For a CSV, use **"Change the columns"** in the preview: a wrong date format or amount column is the usual cause
 - A BankPerfect export needs its 8 columns, in the order given in "Import a Bank Statement", and DD/MM/YYYY dates
 
 ### Login Issues
 - New install: register the first account on the sign-in screen; it is the admin
 - After the first account exists, only an admin can create new users — ask an admin to add you from the user management panel
-- 5 login requests from the same address within 30 minutes return `429`. Five wrong passwords for one username from one address do the same for that pair. Both are in memory and reset when the backend restarts. There is no lockout for other clients.
+- Five failed sign-ins from one address within 30 minutes return `429` until the window ends. The counters are in memory and reset when the backend restarts. There is no account-wide lockout.
 - Passwords must be at least 12 characters with an uppercase letter, a lowercase letter, and a digit
 
 ### Second-Step Problems
-- **"Code incorrect"**: the phone clock may be out of sync (enable automatic time on the phone), or the code is from an earlier step. Each code works once; wait for the next one.
-- **"Vérification expirée"**: the challenge lasts 5 minutes or was replaced by a newer sign-in. Sign in again.
+- **The code is refused**: the phone clock may be out of sync (enable automatic time on the phone), or the code is from an earlier step. Each code works once; wait for the next one.
+- **The verification expired**: the challenge lasts 5 minutes or was replaced by a newer sign-in. Sign in again.
 - **Asked for a code on every sign-in**: the device cookie is not kept. Check that you use the HTTPS address, and that the browser accepts cookies.
 - **Lost phone and recovery codes**: an admin resets the factor through the API (see above). Then enrol again.
 - **Signing in fails for an account with two-step verification**: the `ENCRYPTION_KEY` must be the key the secrets were stored with; a changed key makes them unreadable.
 
 ### Dark Mode / Language Not Persisting
-- Clear browser cookies/localStorage: `localStorage.clear()` in console
-- Refresh page
+- Check that the browser keeps site data for the app (private windows forget it)
+- Reload the page
 
 ### Slow Transaction Loading
-- App loads 100 transactions per page by default
-- Scroll down to load more
-- Use search to filter transactions (faster)
+- Transactions load in pages of 100; scroll down for more
+- Use search or filters to narrow the list
 
 ### Database Migration Failed
 - Check PostgreSQL logs: `docker compose logs postgres`
@@ -543,8 +534,7 @@ git push origin feature/my-feature
 
 ### Code Conventions
 
-- **Backend:** One change = one commit (e.g., "Fix search accents", "Add schedule frequency")
-- **Frontend:** Link backend + frontend changes in single commit if related
+- **Commits:** one change per commit (e.g., "Fix search accents"); keep related backend and frontend changes together
 - **Validation:** Always use Zod for input validation
 - **Errors:** Use the `errMsg()` helper (dev vs. prod error messages)
 - **Dates:** Use `parseLocalDate()` to avoid timezone issues
