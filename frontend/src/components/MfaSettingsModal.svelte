@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { onMount } from 'svelte';
   import QRCode from 'qrcode';
@@ -135,7 +136,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={onClose} use:escape={() => { if (step !== 'codes') onClose(); }} role="presentation">
+<div class="modal-overlay" onclick={onClose} {@attach fromAction(escape, () => () => { if (step !== 'codes') onClose(); })} role="presentation">
   <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="dialog" aria-modal="true" aria-label={$t('Double authentification')}>
     <div class="modal-header">
       <h2>{$t('Double authentification')}</h2>

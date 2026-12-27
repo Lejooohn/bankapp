@@ -1,20 +1,20 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { catStyle } from '../utils/categoryColor.svelte.js';
   import { lang, t } from '../lib/i18n.ts';
   import CategorySelect from './CategorySelect.svelte';
   import ModeSelect from './ModeSelect.svelte';
   import DateInput from './DateInput.svelte';
   import { api } from '../lib/api.js';
-  let { account } = $props();
-  const dispatch = createEventDispatcher();
+  let { account, onclose, oncreated } = $props();
 
   function handleOverlayClick() {
     if (window.getSelection().toString() === '') {
-      dispatch('close');
+      onclose?.();
     }
   }
 
@@ -65,13 +65,13 @@
         category: category || null, transaction_type: transactionType
       });
       toast($t('Opération créée'));
-      dispatch('created');
+      oncreated?.();
     } catch (e) { error = e.message; }
     finally { loading = false; }
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} {@attach fromAction(escape, () => handleOverlayClick)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Nouvelle opération')}</h2>
     {#if error}<div class="error-banner">{error}</div>{/if}
@@ -86,7 +86,7 @@
           oninput={(e) => { const val = parseFloat(e.currentTarget.value); if (val < 0) e.currentTarget.value = String(Math.abs(val)); }}
           step="0.01" placeholder="0.00" min="0" 
           style="font-family:var(--font-mono);" 
-          class:invalid={!amountValid} 
+          class={{ invalid: !amountValid }} 
         /></label>
       </div>
       <div class="field">
@@ -96,7 +96,7 @@
     </div>
     <div class="field">
       <label>{$t('Tiers')} <span class="req">*</span>
-      <input type="text" bind:value={tiers} placeholder="Netflix, Carrefour…" class:invalid={!tiersValid} /></label>
+      <input type="text" bind:value={tiers} placeholder="Netflix, Carrefour…" class={{ invalid: !tiersValid }} /></label>
     </div>
     <div class="field">
       <label>{$t('Détails')} ({$t('optionnel')})
@@ -107,7 +107,7 @@
       <CategorySelect id="new-tx-category" bind:value={category} categories={localCategories} label={$t('Aucune')} accountId={account.id} suggestFor={tiers} />
     </div>
     <div class="modal-footer">
-      <button class="btn btn-ghost" onclick={() => dispatch('close')}>{$t('Annuler')}</button>
+      <button class="btn btn-ghost" onclick={() => onclose?.()}>{$t('Annuler')}</button>
       <button class="btn btn-primary" onclick={handleSubmit} disabled={loading}>
         {loading ? $t('Création…') : $t('Créer l\'opération')}
       </button>

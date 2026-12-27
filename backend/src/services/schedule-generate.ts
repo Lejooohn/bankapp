@@ -61,6 +61,8 @@ export async function generateNextMonthForAccount(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Two generations for the same account (cron, button, double click) run one after the other.
+    await client.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [accountId]);
 
     const dueIds = dueItems.map(i => i.s.id);
     const existingRes = await client.query(

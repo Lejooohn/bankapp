@@ -3,7 +3,7 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
-import bcrypt from 'bcryptjs';
+import { passwords } from './password.js';
 import type { PoolClient } from 'pg';
 import { formatLocalDate, getParisDateParts, nextOccurrenceDate, parseLocalDate } from '@bankapp/shared';
 import { demoData, DEMO_ACCOUNT, DEMO_CATEGORIES, DEMO_RULES } from './demo-data.js';
@@ -23,7 +23,7 @@ export async function seedDemo(client: Pick<PoolClient, 'query'>, filesDir: stri
   const data = demoData(formatLocalDate(new Date(year, month, day)));
   // Random: the account is the administrator of the instance. The prefix satisfies the password rules.
   const password = `Bk7-${crypto.randomBytes(12).toString('base64url')}`;
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await passwords.hash(password);
 
   await client.query('BEGIN');
   try {

@@ -98,8 +98,8 @@
   </div>
   <div class="cat-tools">
     <div class="segmented" role="group" aria-label={$t('Trier par')}>
-      <button class:on={sortBy === 'name'} aria-pressed={sortBy === 'name'} onclick={() => (sortBy = 'name')}>{$t('Nom')}</button>
-      <button class:on={sortBy === 'usage'} aria-pressed={sortBy === 'usage'} onclick={() => (sortBy = 'usage')}>{$t('Les plus utilisées')}</button>
+      <button class={{ on: sortBy === 'name' }} aria-pressed={sortBy === 'name'} onclick={() => (sortBy = 'name')}>{$t('Nom')}</button>
+      <button class={{ on: sortBy === 'usage' }} aria-pressed={sortBy === 'usage'} onclick={() => (sortBy = 'usage')}>{$t('Les plus utilisées')}</button>
     </div>
     <button class="btn btn-primary" onclick={() => openForm()}>
       <Icon name="plus" />
@@ -159,8 +159,8 @@
     confirmText={$t('Supprimer')}
     confirmClass="btn-danger-ghost"
     isLoading={isDeleting}
-    on:confirm={deleteCategory}
-    on:cancel={() => (toDelete = null)}
+    onconfirm={deleteCategory}
+    oncancel={() => (toDelete = null)}
   />
 {/if}
 
@@ -169,9 +169,9 @@
     {account}
     {editingCategory}
     existingNames={categories.map(c => c.name)}
-    on:created={() => { closeForm(); load(); }}
-    on:updated={() => { closeForm(); load(); }}
-    on:close={closeForm}
+    oncreated={() => { closeForm(); load(); }}
+    onupdated={() => { closeForm(); load(); }}
+    onclose={closeForm}
   />
 {/if}
 

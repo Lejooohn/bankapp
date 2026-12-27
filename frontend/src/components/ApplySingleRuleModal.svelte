@@ -1,16 +1,16 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { catStyle } from '../utils/categoryColor.svelte.js';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import TransactionMatchRow from './TransactionMatchRow.svelte';
 
-  let { account, rule, preview, missing = false } = $props();
+  let { account, rule, preview, missing = false, onapplied, oncancel } = $props();
 
-  const dispatch = createEventDispatcher();
   let isApplying = $state(false);
   let currentPage = $state(1);
   let matchData = $state(null);
@@ -50,7 +50,7 @@
     try {
       const excludeIds = Array.from(deselectedIds);
       const { updated } = await api.post(`/api/accounts/${account.id}/rules/${rule.id}/apply`, { excludeIds });
-      dispatch('applied', { updated });
+      onapplied?.({ updated });
     } catch (e) {
       console.error(e);
       error = $t('Erreur de connexion');
@@ -60,7 +60,7 @@
 
   function handleOverlayClick() {
     if (window.getSelection().toString() === '') {
-      dispatch('cancel');
+      oncancel?.();
     }
   }
 
@@ -80,20 +80,20 @@
   let detailsParts = $derived(parseDetailsPatterns(rule.details_pattern));
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} {@attach fromAction(escape, () => handleOverlayClick)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
 
     <div class="modal-head">
       <div>
         <h2 class="modal-title">{$t('Appliquer la règle')}</h2>
         {#if matchData && (matchData.conflicts?.length > 0 || matchData.matches?.length > 0)}
-          {@const total = (matchData.conflicts?.length || 0) + (matchData.matches?.length || 0)}
+          {const total = $derived((matchData.conflicts?.length || 0) + (matchData.matches?.length || 0))}
           <p class="modal-sub">
             <strong>{total}</strong> opération{total !== 1 ? 's' : ''} à mettre à jour
           </p>
         {/if}
       </div>
-      <button class="modal-close" onclick={() => dispatch('cancel')} aria-label={$t('Fermer')}>
+      <button class="modal-close" onclick={() => oncancel?.()} aria-label={$t('Fermer')}>
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
           <path d="M1 1l12 12M13 1L1 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
@@ -167,7 +167,7 @@
                   checked={!deselectedIds.has(tx.id)}
                   onToggle={(checked) => toggleDeselect(tx.id, checked)}
                 >
-                  <div class="tx-amount" class:negative={tx.amount < 0}>
+                  <div class={['tx-amount', { negative: tx.amount < 0 }]}>
                     {formatAmount(tx.amount)}
                   </div>
                 </TransactionMatchRow>
@@ -228,12 +228,12 @@
     <div class="modal-footer">
       <div style="display:flex; gap:8px; justify-content:flex-end;">
         {#if preview.count > 0 || (matchData && matchData.conflicts && matchData.conflicts.length > 0)}
-          <button class="btn btn-ghost" onclick={() => dispatch('cancel')}>{$t('Annuler')}</button>
+          <button class="btn btn-ghost" onclick={() => oncancel?.()}>{$t('Annuler')}</button>
           <button class="btn btn-primary" onclick={apply} disabled={isApplying || deselectedIds.size >= preview.count}>
             {isApplying ? $t('Application…') : `${$t('Appliquer')} (${Math.max(preview.count - deselectedIds.size, 0)})`}
           </button>
         {:else}
-          <button class="btn btn-primary" onclick={() => dispatch('cancel')}>{$t('Fermer')}</button>
+          <button class="btn btn-primary" onclick={() => oncancel?.()}>{$t('Fermer')}</button>
         {/if}
       </div>
     </div>

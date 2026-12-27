@@ -3,14 +3,15 @@ import type { PoolClient } from 'pg';
 import pool from '../db.js';
 import { broadcastTransactionsChanged } from './events.js';
 import { importCsvSchema, importIdSchema } from '../lib/schemas.js';
+import { requestGuard } from '../lib/request-guard.js';
 import { ImportFormatError } from '../lib/import-csv.js';
 import type { ImportedTransaction } from '../lib/import-csv.js';
-import { buildRuleMatchCondition } from '../lib/shared.js';
+import { buildRuleMatchCondition, limitPerUser } from '../lib/shared.js';
 import { readStatement } from '../services/import-read.js';
 import { classifyImport, importFingerprint, shiftDate, PENDING_MAX_DAYS, type ClassifiedRow, type ImportStatus } from '../services/import-match.js';
 
 function errMsg(err: any): string {
-  return process.env.NODE_ENV === 'production' ? 'Erreur interne' : err.message;
+  return ['development', 'test'].includes(process.env.NODE_ENV ?? '') ? err.message : 'Erreur interne';
 }
 
 const router = express.Router();
@@ -76,7 +77,7 @@ async function categoriesFromRules(
 // { csv, preview: true } compares the file with the account and writes nothing.
 // Without preview, the same comparison is made again under a lock and the selected rows are inserted, so a
 // second click or a file sent twice adds nothing.
-router.post('/accounts/:id/import', express.json({ limit: '50mb' }), async (req, res) => {
+router.post('/accounts/:id/import', limitPerUser('import', 60), express.json({ limit: '50mb' }), requestGuard, async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
   const parsed = importCsvSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });

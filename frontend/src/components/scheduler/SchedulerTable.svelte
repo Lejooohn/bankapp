@@ -21,31 +21,31 @@
 <table class="sched-table">
   <thead>
     <tr>
-      <th class="sched-cell-status sortable" class:sorted={sortColumn === 'is_active'} onclick={() => onsort('is_active')}>
+      <th class={['sched-cell-status sortable', { sorted: sortColumn === 'is_active' }]} onclick={() => onsort('is_active')}>
         {$t('État')}{#if sortColumn === 'is_active'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-desc sortable" class:sorted={sortColumn === 'description'} onclick={() => onsort('description')}>
+      <th class={['sched-cell-desc sortable', { sorted: sortColumn === 'description' }]} onclick={() => onsort('description')}>
         {$t('Tiers')}{#if sortColumn === 'description'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-details sortable" class:sorted={sortColumn === 'details'} onclick={() => onsort('details')}>
+      <th class={['sched-cell-details sortable', { sorted: sortColumn === 'details' }]} onclick={() => onsort('details')}>
         {$t('Détails')}{#if sortColumn === 'details'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-freq sortable" class:sorted={sortColumn === 'frequency'} onclick={() => onsort('frequency')}>
+      <th class={['sched-cell-freq sortable', { sorted: sortColumn === 'frequency' }]} onclick={() => onsort('frequency')}>
         {$t('Fréquence')}{#if sortColumn === 'frequency'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-cat sortable" class:sorted={sortColumn === 'category'} onclick={() => onsort('category')}>
+      <th class={['sched-cell-cat sortable', { sorted: sortColumn === 'category' }]} onclick={() => onsort('category')}>
         {$t('Catégorie')}{#if sortColumn === 'category'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-day sortable" class:sorted={sortColumn === 'day_of_month'} onclick={() => onsort('day_of_month')}>
+      <th class={['sched-cell-day sortable', { sorted: sortColumn === 'day_of_month' }]} onclick={() => onsort('day_of_month')}>
         {$t('Jour du mois')}{#if sortColumn === 'day_of_month'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-next sortable" class:sorted={sortColumn === 'next_schedule_date'} onclick={() => onsort('next_schedule_date')}>
+      <th class={['sched-cell-next sortable', { sorted: sortColumn === 'next_schedule_date' }]} onclick={() => onsort('next_schedule_date')}>
         {$t('Prochaine échéance')}{#if sortColumn === 'next_schedule_date'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-occurrences sortable" class:sorted={sortColumn === 'occurrences'} onclick={() => onsort('occurrences')}>
+      <th class={['sched-cell-occurrences sortable', { sorted: sortColumn === 'occurrences' }]} onclick={() => onsort('occurrences')}>
         {$t('Occurrences')}{#if sortColumn === 'occurrences'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
-      <th class="sched-cell-amount sortable" class:sorted={sortColumn === 'amount'} onclick={() => onsort('amount')}>
+      <th class={['sched-cell-amount sortable', { sorted: sortColumn === 'amount' }]} onclick={() => onsort('amount')}>
         {$t('Montant')}{#if sortColumn === 'amount'}<span class="sort-arrow">{sortDir === 'asc' ? '▲' : '▼'}</span>{/if}
       </th>
       <th class="sched-cell-actions">{$t('Actions')}</th>
@@ -53,15 +53,14 @@
   </thead>
   <tbody>
     {#each schedules as s (s.id)}
-      {@const remaining = remainingOccurrences(s)}
-      {@const left = remainingAmount(s)}
-      {@const isLast = remaining === 1 && !s.is_completed}
+      {const remaining = $derived(remainingOccurrences(s))}
+      {const left = $derived(remainingAmount(s))}
+      {const isLast = $derived(remaining === 1 && !s.is_completed)}
       <tr class="sched-row {isLast ? 'sched-row-last' : ''} {s.is_completed ? 'sched-row-completed' : ''}">
         <td class="sched-cell-status">
           <button
             type="button"
-            class="sched-status-switch"
-            class:active={s.is_active}
+            class={['sched-status-switch', { active: s.is_active }]}
             title={s.is_active ? $t('Actif — cliquer pour désactiver') : $t('Inactif — cliquer pour activer')}
             onclick={() => ontoggle(s)}
           >
@@ -112,8 +111,7 @@
           </span>
           {#if left !== null}
             <span
-              class="sched-remaining"
-              class:off={!s.is_active}
+              class={['sched-remaining', { off: !s.is_active }]}
               title={$t(CREDIT_TYPES.has(s.transaction_type) ? 'Reste à recevoir jusqu\'au {date}' : 'Reste à payer jusqu\'au {date}')
                 .replace('{date}', parseLocalDate(s.end_date)?.toLocaleDateString(locale) ?? '')}
             >

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   
   import TransactionListVirtual from './TransactionListVirtual.svelte';
+  import Icon from './Icon.svelte';
   import { fmtAmount } from './transactions/tx-format.ts';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
@@ -18,6 +19,14 @@
   let dataReady = $state(Promise.resolve());
   let txListRef: ReturnType<typeof TransactionListVirtual> | undefined = $state();
   let error = $state('');
+  // "Left to tick" filter, switched from its balance card (the list also sets it from its filter panel)
+  let filterReconciled: boolean | null = $state(null);
+  let pendingCount = $derived(transactions.filter(t => !t.is_reconciled).length);
+
+  function togglePendingFilter() {
+    txListRef?.closeTrash();
+    filterReconciled = filterReconciled === false ? null : false;
+  }
 
   const FLASH_DURATION_MS = 1800;
 
@@ -141,6 +150,7 @@
       if (acc && acc.id !== currentAccountId) {
         currentAccountId = acc.id;
         flashIds = new Set();
+        filterReconciled = null;
         dataReady = loadData();
       }
     });
@@ -164,16 +174,27 @@
       <svg class="mark-ticked" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3.8 10.4c1.5.9 2.8 2.4 3.6 4.6C9.2 9.9 12 5.9 17.2 2.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       {$t('Solde pointé')}
     </dt>
-    <dd class="ticked" class:overdrawn={isOverdrawn(reconciled)}>{fmtAmount(reconciled, locale, 'auto')}</dd>
+    <dd class={['ticked', { overdrawn: isOverdrawn(reconciled) }]}>{fmtAmount(reconciled, locale, 'auto')}</dd>
   </div>
-  <div class="balance-cell">
+  <div class={['balance-cell balance-pending', { active: filterReconciled === false }]}>
     <dt>
       <svg class="mark-pending" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="2" stroke-dasharray="3.2 2.3"/></svg>
       {$t('À pointer')}
+      {#if pendingCount > 0 || filterReconciled === false}
+        <span class="pending-pill">
+          {pendingCount} {$t(pendingCount > 1 ? 'opérations' : 'opération')}
+          <Icon name={filterReconciled === false ? 'x' : 'list-filter'} />
+        </span>
+      {/if}
     </dt>
-    <dd class:pending={hasPending(pending)}>{fmtAmount(pending, locale)}</dd>
+    <dd class={{ pending: hasPending(pending) }}>
+      {fmtAmount(pending, locale)}
+      <!-- Covers the whole card -->
+      <button class="pending-toggle" onclick={togglePendingFilter} aria-pressed={filterReconciled === false}
+        title={$t('Filtrer les opérations à pointer')} aria-label={$t('Filtrer les opérations à pointer')}></button>
+    </dd>
   </div>
-  <div class="balance-cell balance-final" class:positive={isPositive(total)} class:overdrawn={isOverdrawn(total)}>
+  <div class={['balance-cell balance-final', { positive: isPositive(total), overdrawn: isOverdrawn(total) }]}>
     <dt>{$t('Solde final')}</dt>
     <dd><span class="balance-equals" aria-hidden="true">=</span>{fmtAmount(total, locale, 'auto')}</dd>
   </div>
@@ -199,7 +220,7 @@
     bind:this={txListRef}
     {account} {accounts} {totalTransactions} {flashIds}
     allTransactions={simulatedTransactions.length > 0 ? [...transactions, ...simulatedTransactions.map(t => ({ ...t, is_simulated: true }))].sort((a, b) => b.date.localeCompare(a.date)) : transactions}
-    bind:transactions on:updated={() => silentRefresh()}
+    bind:transactions bind:filterReconciled onupdated={() => silentRefresh()}
   />
 {:else}
   <div class="state-loading">{$t('Chargement des opérations…')}</div>
@@ -276,6 +297,37 @@
   .balance-final.overdrawn { background: color-mix(in srgb, var(--debit) 7%, transparent); }
   .balance-final.overdrawn dd,
   .balance dd.ticked.overdrawn { color: var(--debit); }
+
+  .balance-pending { position: relative; transition: background 150ms var(--ease); }
+  .balance-pending:hover { background: color-mix(in srgb, var(--pending-fill) calc(var(--pending-mix) / 2), transparent); }
+  .balance-pending.active {
+    background: color-mix(in srgb, var(--pending-fill) var(--pending-mix), transparent);
+    box-shadow: inset 0 -3px 0 var(--pending-fill);
+  }
+  /* What the card does, said in a pill in its top right corner, clear of the amount */
+  .pending-pill {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 10px;
+    font-size: 12px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--pending);
+    background: color-mix(in srgb, var(--pending-fill) var(--pending-mix), transparent);
+    border: 1px solid color-mix(in srgb, var(--pending-fill) 45%, transparent);
+    border-radius: 999px;
+    white-space: nowrap;
+    transition: background 150ms var(--ease), border-color 150ms var(--ease);
+  }
+  .pending-pill :global(svg) { width: 14px; height: 14px; }
+  .balance-pending:hover .pending-pill { border-color: var(--pending-fill); }
+  .balance-pending.active .pending-pill { color: #1c1917; background: var(--pending-fill); border-color: var(--pending-fill); }
+  .pending-toggle { position: absolute; inset: 0; padding: 0; background: transparent; border: 0; cursor: pointer; }
+  .pending-toggle:focus-visible { outline: 2px solid var(--cobalt); outline-offset: -4px; }
 
   .balance-equals {
     margin-right: 12px;

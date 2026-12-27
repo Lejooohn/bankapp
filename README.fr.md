@@ -9,7 +9,7 @@ Une application de gestion de finances personnelles pour organiser, catégoriser
 
 [![CI](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml/badge.svg)](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml) [![Dernière release](https://img.shields.io/github/v/release/Lejooohn/bankapp)](https://github.com/Lejooohn/bankapp/releases/latest) [![Licence](https://img.shields.io/badge/Licence-AGPL--3.0-blue)](LICENSE)
 
-**Dernière version : 1.5.0** (2026-12-26). [Les nouveautés, et ce qu'il faut vérifier avant de mettre à jour](CHANGELOG.fr.md#150---2026-12-26)
+**Dernière version : 1.6.0** (2026-12-27). [Les nouveautés, et ce qu'il faut vérifier avant de mettre à jour](CHANGELOG.fr.md#160---2026-12-27)
 
 ## 📸 Captures d'écran
 
@@ -17,7 +17,7 @@ Les captures utilisent un compte de démonstration fictif (noms, montants et dat
 
 | Connexion | Opérations | Budgets | Statistiques |
 |---|---|---|---|
-| ![Connexion](docs/screenshots/1.4.0/fr-login.png) | ![Opérations](docs/screenshots/1.4.0/fr-operations.png) | ![Budgets](docs/screenshots/1.4.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.4.0/fr-statistics.png) |
+| ![Connexion](docs/screenshots/1.6.0/fr-login.png) | ![Opérations](docs/screenshots/1.6.0/fr-operations.png) | ![Budgets](docs/screenshots/1.6.0/fr-budgets.png) | ![Statistiques](docs/screenshots/1.6.0/fr-statistics.png) |
 
 ---
 
@@ -398,7 +398,7 @@ Des sauvegardes PostgreSQL quotidiennes, hebdomadaires et mensuelles tournent se
 
 ### Pointer les opérations
 
-Cochez une opération pour la pointer. Le **« Solde pointé »** change en conséquence. Le bouton **« À pointer »** liste ce qui reste à vérifier.
+Cochez une opération pour la pointer. Le **« Solde pointé »** change en conséquence. Cliquez sur la carte **« À pointer »** pour lister ce qui reste à vérifier, et cliquez de nouveau pour tout revoir.
 
 ### Récupérer des opérations supprimées
 
@@ -565,12 +565,13 @@ Cette section décrit la sécurité telle qu'elle est : ce qui est en place et c
 (2026-11-16) et ses points ouverts sont dans `CHANGELOG.fr.md` et `docs/api.md`.
 
 ### Authentification
-- Identifiant et mot de passe. Les mots de passe sont hachés avec **bcrypt** (coût 10) et jamais journalisés.
+- Identifiant et mot de passe. Les mots de passe sont hachés avec **Argon2id** (19 Mio, 2 passes) et jamais journalisés. Les anciennes empreintes bcrypt sont remplacées à la connexion suivante.
 - Politique alignée sur l'**exigence 8.3.6 de PCI DSS v4.0** : 12 caractères au moins, avec une majuscule, une minuscule et un chiffre.
-- **Second facteur facultatif (TOTP, RFC 6238)** : le secret est chiffré avec `ENCRYPTION_KEY`. Les codes de secours et les jetons de vérification et d'appareil sont stockés sous forme d'empreintes SHA-256. Un code n'est accepté qu'une fois. Une vérification permet cinq essais et dure cinq minutes.
+- **Second facteur facultatif (TOTP, RFC 6238)** : le secret est chiffré en AES-256-GCM, lié à son utilisateur, avec `TOTP_ENCRYPTION_KEY` ou une clé dérivée de `ENCRYPTION_KEY`. Les codes de secours et les jetons de vérification et d'appareil sont stockés sous forme d'empreintes SHA-256. Un code n'est accepté qu'une fois. Une vérification permet cinq essais et dure cinq minutes.
 - Appareils de confiance : un cookie `HttpOnly`, `Secure`, `SameSite=Strict` de 20 jours. Un changement de mot de passe, ou une réinitialisation par un administrateur, y met fin.
 - Activer ou désactiver le facteur, et changer de mot de passe, demandent le mot de passe actuel. La confirmation du facteur met fin aux autres sessions de l'utilisateur.
-- Les sessions sont des jetons aléatoires de 256 bits (pas des JWT). Seule leur empreinte SHA-256 est stockée. Elles expirent au bout de 8 heures.
+- Les sessions sont des jetons aléatoires de 256 bits (pas des JWT), dans un cookie `HttpOnly`, `Secure`, `SameSite=Strict` qu'aucun script ne peut lire. Seule leur empreinte SHA-256 est stockée. Elles expirent au bout de 8 heures ; la déconnexion et le changement de mot de passe les ferment côté serveur.
+- Une requête de modification authentifiée par le cookie doit porter l'en-tête propre à l'application et ne pas venir d'un autre site.
 - Les limites de débit sont en mémoire et par processus (détails dans `docs/api.md`). Elles freinent les essais sans les garantir impossibles : elles repartent à zéro au redémarrage.
 - **Choix assumé :** il n'y a pas de blocage global d'un compte, qui permettrait à n'importe qui de bloquer son propriétaire. Les comptes **sans** second facteur n'ont donc pas de plafond d'essais depuis de nombreuses adresses. Le second facteur est la protection d'un compte.
 - L'interface se verrouille après 15 minutes d'inactivité et demande le mot de passe.
@@ -593,17 +594,19 @@ Cette section décrit la sécurité telle qu'elle est : ce qui est en place et c
 - L'API envoie `nosniff`, `X-Frame-Options: DENY`, une politique de référent et `Cross-Origin-Resource-Policy`. L'image web envoie une Content-Security-Policy qui n'autorise que les scripts de même origine, sans script en ligne.
 - `X-Forwarded-For` n'est pris en compte que si la connexion vient de `TRUSTED_PROXY_CIDR` ; le conteneur web le remplace par l'adresse de la connexion.
 - Les erreurs renvoyées au client ne contiennent jamais de message brut de la base (`errMsg()`).
+- La base est sur son propre réseau, que le conteneur web ne rejoint pas. Le conteneur de l'API est en lecture seule et n'a presque aucune capacité Linux.
+- Notes d'exploitation (secrets, rotation, rôle de base de données) : [`docs/SECURITY.md`](docs/SECURITY.md).
 - La pile ne repose pas sur IPv6.
 
 ### Limites connues (non traitées)
-- **Jeton de session dans le `localStorage` du navigateur.** Une injection de script pourrait le lire. La Content-Security-Policy et l'absence de script en ligne réduisent ce risque. Passer à un cookie `HttpOnly` le supprimerait, au prix d'une refonte de la connexion.
+- **L'écran verrouillé ne ferme pas la session.** Elle reste valide derrière lui ; déconnectez-vous pour y mettre fin.
 - **Essais sans second facteur** non plafonnés par compte (voir Authentification) : depuis de nombreuses adresses, seules les limites par adresse s'appliquent.
 - **Limites de débit en mémoire.** Un redémarrage les remet à zéro.
 - **L'import CSV rapproche une échéance à 4 jours près, au montant exact.** Si la banque la passe plus tard ou pour un autre montant, les deux opérations sont gardées.
 - **Pas de second facteur par courriel ni par clé matérielle** : seulement TOTP et codes de secours.
 - **Pas de TLS sur la connexion PostgreSQL.** Le backend et la base comptent sur le réseau Docker privé.
 - **Pas de chiffrement par colonne dans la base.** Seules les sauvegardes sont chiffrées ; soldes et opérations sont en clair dans PostgreSQL.
-- **L'appareil de confiance exige HTTPS.** En HTTP, le navigateur ne garde pas le cookie `Secure` et le code est demandé à chaque connexion.
+- **HTTPS est obligatoire** (ou `localhost`) : les cookies de session et d'appareil sont `Secure`. `COOKIE_SECURE=false` permet la session en HTTP, au prix de son exposition sur ce réseau.
 
 ### Divers
 - **Aucune synchronisation cloud** – Les données ne quittent pas votre infrastructure.

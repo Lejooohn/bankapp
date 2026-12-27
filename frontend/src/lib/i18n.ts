@@ -79,6 +79,7 @@ const translations = {
     // KPIs & Stats
     'Solde pointé': 'Solde pointé',
     'À pointer': 'À pointer',
+    'Filtrer les opérations à pointer': 'Filtrer les opérations à pointer',
     'Solde final': 'Solde final',
     'Solde initial': 'Solde initial',
     'Dépenses moy / mois': 'Dépenses moy / mois',
@@ -175,6 +176,7 @@ const translations = {
     '{n} sauvegardes': '{n} sauvegardes',
     '{n} sauvegarde': '{n} sauvegarde',
     'Tout supprimer': 'Tout supprimer',
+    'Maintenez pour confirmer': 'Maintenez pour confirmer',
     'SUPPRIMER': 'SUPPRIMER',
     'Tapez {word} pour confirmer': 'Tapez {word} pour confirmer',
     'Supprimer toutes les sauvegardes manuelles ?': 'Supprimer toutes les sauvegardes manuelles ?',
@@ -946,6 +948,7 @@ const translations = {
     // KPIs & Stats
     'Solde pointé': 'Reconciled balance',
     'À pointer': 'Pending',
+    'Filtrer les opérations à pointer': 'Filter pending operations',
     'Solde final': 'Final balance',
     'Solde initial': 'Initial balance',
     'Dépenses moy / mois': 'Avg expenses / month',
@@ -1042,6 +1045,7 @@ const translations = {
     '{n} sauvegardes': '{n} backups',
     '{n} sauvegarde': '{n} backup',
     'Tout supprimer': 'Delete all',
+    'Maintenez pour confirmer': 'Hold to confirm',
     'SUPPRIMER': 'DELETE',
     'Tapez {word} pour confirmer': 'Type {word} to confirm',
     'Supprimer toutes les sauvegardes manuelles ?': 'Delete all manual backups?',

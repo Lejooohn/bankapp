@@ -1,12 +1,12 @@
 // admin API routes (mounted from index.ts).
 import express from 'express';
 
-import bcrypt from 'bcryptjs';
+import { passwords } from '../services/password.js';
 import fs from 'fs/promises';
 import pool from '../db.js';
 import { createManualBackup } from '../services/backup-create.js';
 import { DELETABLE_CATEGORIES, deleteManualBackups, findBackupFile, isValidBackupName } from '../services/backup-files.js';
-import { requireAdmin, errMsg } from '../lib/shared.js';
+import { requireAdmin, errMsg, limitPerUser } from '../lib/shared.js';
 import { readAccessLog } from '../services/access-log.js';
 import { adminUsernameSchema, adminPasswordSchema, backupCategorySchema, deleteManualBackupsSchema, accessLogQuerySchema, banIpSchema } from '../lib/schemas.js';
 import { ipAddressSchema } from '@bankapp/shared';
@@ -60,7 +60,7 @@ router.patch('/api/admin/users/:id/password', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
 
   try {
-    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const passwordHash = await passwords.hash(parsed.data.password);
     const result = await pool.query(
       'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2 RETURNING id',
       [passwordHash, req.params.id]
@@ -104,7 +104,7 @@ router.delete('/api/admin/users/:id', async (req, res) => {
 
 // POST /api/backup/create - Trigger an on-demand full database backup (admin only:
 // the dump contains every user's data, so only admins may create/list/download/delete it)
-router.post('/api/backup/create', async (req, res) => {
+router.post('/api/backup/create', limitPerUser('backup-create', 10), async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
   try {

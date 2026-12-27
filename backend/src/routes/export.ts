@@ -3,7 +3,7 @@ import express from 'express';
 
 import PDFDocument from 'pdfkit';
 import pool from '../db.js';
-import { checkAccountOwnership, errMsg } from '../lib/shared.js';
+import { checkAccountOwnership, errMsg, textSearchCondition, limitPerUser } from '../lib/shared.js';
 import { exportQuerySchema } from '../lib/schemas.js';
 
 const router = express.Router();
@@ -12,11 +12,11 @@ const router = express.Router();
 
 // ── Export ────────────────────────────────────────────────────────────────────
 
-router.get('/api/accounts/:id/transactions/export', async (req, res) => {
+router.get('/api/accounts/:id/transactions/export', limitPerUser('export', 30), async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
   const query = exportQuerySchema.safeParse(req.query);
   if (!query.success) return res.status(400).json({ error: query.error.flatten().fieldErrors });
-  const { format, from, to, category, search, type } = query.data;
+  const { format, from, to, category, search, excludeText, type } = query.data;
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -31,7 +31,7 @@ router.get('/api/accounts/:id/transactions/export', async (req, res) => {
     if (from)     { conditions.push(`date >= $${p++}`); params.push(from); }
     if (to)       { conditions.push(`date <= $${p++}`); params.push(to); }
     if (category) { conditions.push(`category = $${p++}`); params.push(category); }
-    if (search)   { conditions.push(`(tiers ILIKE $${p} OR details ILIKE $${p})`); params.push(`%${search}%`); p++; }
+    if (search)   { conditions.push(`${excludeText === 'true' ? 'NOT ' : ''}${textSearchCondition(params, search)}`); p = params.length + 1; }
     if (type)     { conditions.push(`transaction_type = $${p++}`); params.push(type); }
 
     const result = await pool.query(
@@ -47,7 +47,7 @@ router.get('/api/accounts/:id/transactions/export', async (req, res) => {
       res.setHeader('Content-Disposition', `attachment; filename="bankapp-export-${today}.csv"`);
       const esc = (s: string) => {
         const v = (s || '').replace(/"/g, '""');
-        return `"${/^[=+\-@\t\r]/.test(v) ? "'" + v : v}"`;
+        return `"${/^\s*[=+\-@\t\r\n＝＋－＠]/.test(v) ? "'" + v : v}"`;
       };
       const fmtDate = (d: any) => new Date(d).toISOString().split('T')[0];
       const lines = [
@@ -85,7 +85,7 @@ router.get('/api/accounts/:id/transactions/export', async (req, res) => {
       const period = [from && `du ${from}`, to && `au ${to}`].filter(Boolean).join(' ') || 'Toutes périodes';
       doc.font('Helvetica').fontSize(9).fillColor('#DBEAFE')
          .text(period, contentLeft, 46, { width: contentWidth, align: 'right', lineBreak: false });
-      const filterParts = [category && `Catégorie: ${category}`, search && `Recherche: ${search}`, type && `Type: ${type}`].filter(Boolean);
+      const filterParts = [category && `Catégorie: ${category}`, search && `${excludeText === 'true' ? 'Sans' : 'Recherche'}: ${search}`, type && `Type: ${type}`].filter(Boolean);
       if (filterParts.length) {
         doc.font('Helvetica').fontSize(8).fillColor('#BFDBFE')
            .text(filterParts.join('  ·  '), contentLeft, 63, { width: contentWidth, align: 'right', lineBreak: false });

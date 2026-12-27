@@ -9,8 +9,13 @@ import { checkAccountOwnership, performRestore, errMsg, captureAccountSnapshot, 
 import { BACKUP_FILENAME_RE, findBackupFile, isValidBackupName } from '../services/backup-files.js';
 import { backupCategorySchema } from '../lib/schemas.js';
 import { decryptBuffer } from '../services/encryption.js';
+import { limitPerUser } from '../lib/shared.js';
 
 const router = express.Router();
+
+const restoreLimit = limitPerUser('restore', 10);
+const snapshotLimit = limitPerUser('snapshot', 20);
+const downloadLimit = limitPerUser('backup-download', 30);
 
 const SAFETY_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 
@@ -28,7 +33,7 @@ const restoreSchema = z.object({
   { message: 'Le nom du nouveau compte est requis', path: ['newAccountName'] }
 );
 
-router.post('/accounts/:id/backup/restore', async (req, res) => {
+router.post('/accounts/:id/backup/restore', restoreLimit, async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
 
   const parsed = restoreSchema.safeParse(req.body);
@@ -114,7 +119,7 @@ router.post('/accounts/:id/backup/restore', async (req, res) => {
 // POST /api/accounts/:id/backup/snapshot - Manually snapshot the caller's own account data
 // (categories, rules, schedules, transactions). Unlike /api/backup/create, this is scoped
 // to the requesting account/user, so it's available to every authenticated user, not just admins.
-router.post('/accounts/:id/backup/snapshot', async (req, res) => {
+router.post('/accounts/:id/backup/snapshot', snapshotLimit, async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
 
   const accountId = req.params.id;
@@ -173,7 +178,7 @@ router.delete('/accounts/:id/backup/safety-snapshot/:filename', async (req, res)
 // GET /api/backup/download/:filename?category= - Download a full database backup (SQL.gz)
 // Admin only: the dump contains every user's data (including password hashes),
 // so ownership of the triggering request is not a meaningful access boundary.
-router.get('/backup/download/:filename', async (req, res) => {
+router.get('/backup/download/:filename', downloadLimit, async (req, res) => {
   if (!req.user || req.user.role !== 'admin') return res.status(403).json({ error: 'Réservé aux administrateurs' });
 
   const filename = req.params.filename;
@@ -203,7 +208,7 @@ router.get('/backup/download/:filename', async (req, res) => {
 
 // GET /api/accounts/:id/backup/safety-snapshot/download/:filename - Download a safety snapshot
 // Safety snapshots are scoped to a specific account and contain restorable data
-router.get('/accounts/:id/backup/safety-snapshot/download/:filename', async (req, res) => {
+router.get('/accounts/:id/backup/safety-snapshot/download/:filename', downloadLimit, async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
 
   const filename = req.params.filename;

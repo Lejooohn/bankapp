@@ -28,9 +28,9 @@
   }
 </script>
 
-<div class="code" class:busy class:done>
+<div class={['code', { busy, done }]}>
   {#each { length: 6 } as _, i}
-    <span class="cell" class:filled={i < value.length} class:active={focused && !done && i === active} aria-hidden="true">
+    <span class={['cell', { filled: i < value.length, active: focused && !done && i === active }]} aria-hidden="true">
       {#if value[i]}<span class="digit">{value[i]}</span>{/if}
     </span>
   {/each}

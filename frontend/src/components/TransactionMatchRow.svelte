@@ -16,7 +16,7 @@
   }: Props = $props();
 </script>
 
-<div class="tx-row" class:conflict-row={conflict}>
+<div class={['tx-row', { 'conflict-row': conflict }]}>
   <input
     type="checkbox"
     {checked}

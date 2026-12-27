@@ -56,6 +56,11 @@ function emulate(sql: string, p: any[]): { rows: Row[] } | undefined {
     for (const [hash, user] of sessions) if (user === p[0] && hash !== p[1]) sessions.delete(hash);
     return { rows: [] };
   }
+  if (sql.includes('DELETE FROM sessions WHERE user_id = $1')) {
+    for (const [hash, user] of sessions) if (user === p[0]) sessions.delete(hash);
+    return { rows: [] };
+  }
+  if (sql.includes('DELETE FROM sessions WHERE token_hash')) { sessions.delete(p[0]); return { rows: [] }; }
   if (sql.includes('INSERT INTO sessions')) {
     sessions.set(p[1], p[0]);
     return { rows: [] };
@@ -73,7 +78,7 @@ function emulate(sql: string, p: any[]): { rows: Row[] } | undefined {
     return d && d.user_id === p[1] && d.expires_at > now ? { rows: [{ '?column?': 1 }] } : { rows: [] };
   }
   if (sql.includes('INSERT INTO mfa_challenges')) {
-    challenges.set(p[0], { user_id: p[1], expires_at: p[2].getTime(), attempts: 0 });
+    challenges.set(p[0], { user_id: p[1], expires_at: now + p[2] * 1000, attempts: 0 });
     return { rows: [] };
   }
   if (sql.includes('SELECT user_id FROM mfa_challenges')) {
@@ -91,7 +96,7 @@ function emulate(sql: string, p: any[]): { rows: Row[] } | undefined {
   }
   if (sql.includes('DELETE FROM mfa_challenges')) { challenges.delete(p[0]); return { rows: [] }; }
   if (sql.includes('INSERT INTO trusted_devices')) {
-    devices.set(p[0], { user_id: p[1], expires_at: p[2].getTime() });
+    devices.set(p[0], { user_id: p[1], expires_at: now + p[2] * 1000 });
     return { rows: [] };
   }
   if (sql.includes('DELETE FROM trusted_devices')) {
@@ -152,6 +157,11 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllEnvs(); });
 
+// The session a response opened, if any.
+function tokenOf(res: Response): string | undefined {
+  return /bk_session=([a-f0-9]{64})/.exec(res.headers.get('set-cookie') ?? '')?.[1];
+}
+
 // Each call gets its own client address: the per-IP login limit would otherwise be shared
 // by every test in this file.
 function randomIp(): string {
@@ -172,14 +182,14 @@ function nextCode(secret: Buffer): string {
 
 // Enrols a user through the API and returns their session token and recovery codes.
 async function enrol(base: string, username: string) {
-  const session = (await (await login(base, username)).json()) as any;
-  const auth = { Authorization: `Bearer ${session.token}` };
+  const token = tokenOf(await login(base, username))!;
+  const auth = { Authorization: `Bearer ${token}` };
   const enr = (await (await jsonRequest(base, '/api/auth/mfa/enroll', { method: 'POST', headers: auth, body: { password: PASSWORD } })).json()) as any;
   const secret = base32Decode(enr.secret);
   const code = hotp(secret, timeStep(Date.now()));
   const conf = await jsonRequest(base, '/api/auth/mfa/confirm', { method: 'POST', headers: auth, body: { password: PASSWORD, code } });
   const confJson = (await conf.json()) as any;
-  return { token: session.token as string, auth, secret, recoveryCodes: confJson.recovery_codes as string[], confirmStatus: conf.status };
+  return { token, auth, secret, recoveryCodes: confJson.recovery_codes as string[], confirmStatus: conf.status };
 }
 
 describe('second factor: enrolment is voluntary', () => {
@@ -189,7 +199,8 @@ describe('second factor: enrolment is voluntary', () => {
       const res = await login(base, 'plain');
       expect(res.status).toBe(200);
       const body = (await res.json()) as any;
-      expect(body.token).toBeTruthy();
+      expect(tokenOf(res)).toBeTruthy();
+      expect(body.token).toBeUndefined();
       expect(body.mfa_required).toBeUndefined();
     });
   });
@@ -219,7 +230,7 @@ describe('one password budget per user', () => {
   it('password checks on different endpoints draw from the same budget', async () => {
     addUser('budget1');
     await withServer(app, async (base) => {
-      const token = ((await (await login(base, 'budget1')).json()) as any).token;
+      const token = tokenOf(await login(base, 'budget1'));
       const auth = { Authorization: `Bearer ${token}` };
       const statuses: number[] = [];
       for (let i = 0; i < 3; i++) {
@@ -236,7 +247,7 @@ describe('re-authentication for enrolment', () => {
   it('enrolment needs the password, not just a session', async () => {
     addUser('re1');
     await withServer(app, async (base) => {
-      const token = ((await (await login(base, 're1')).json()) as any).token;
+      const token = tokenOf(await login(base, 're1'));
       const auth = { Authorization: `Bearer ${token}` };
       const none = await jsonRequest(base, '/api/auth/mfa/enroll', { method: 'POST', headers: auth, body: {} });
       expect(none.status).toBe(400);
@@ -250,7 +261,7 @@ describe('re-authentication for enrolment', () => {
   it('password re-checks are capped per user', async () => {
     addUser('re2');
     await withServer(app, async (base) => {
-      const token = ((await (await login(base, 're2')).json()) as any).token;
+      const token = tokenOf(await login(base, 're2'));
       const auth = { Authorization: `Bearer ${token}` };
       const statuses: number[] = [];
       for (let i = 0; i < 6; i++) {
@@ -264,7 +275,7 @@ describe('re-authentication for enrolment', () => {
   it('confirming the factor ends other sessions of that user', async () => {
     addUser('re3');
     await withServer(app, async (base) => {
-      const other = ((await (await login(base, 're3')).json()) as any).token;
+      const other = tokenOf(await login(base, 're3'));
       const e = await enrol(base, 're3');
       const otherStatus = await jsonRequest(base, '/api/auth/mfa', { headers: { Authorization: `Bearer ${other}` } });
       expect(otherStatus.status).toBe(401);
@@ -276,7 +287,7 @@ describe('re-authentication for enrolment', () => {
   it('confirmation with the wrong password is refused', async () => {
     addUser('re4');
     await withServer(app, async (base) => {
-      const token = ((await (await login(base, 're4')).json()) as any).token;
+      const token = tokenOf(await login(base, 're4'));
       const auth = { Authorization: `Bearer ${token}` };
       const enr = (await (await jsonRequest(base, '/api/auth/mfa/enroll', { method: 'POST', headers: auth, body: { password: PASSWORD } })).json()) as any;
       const code = hotp(base32Decode(enr.secret), timeStep(Date.now()));
@@ -310,7 +321,7 @@ describe('second factor at login', () => {
       const code = nextCode(e.secret);
       const ok = await jsonRequest(base, '/api/auth/mfa/verify', { method: 'POST', body: { mfa_token: first.mfa_token, code } });
       expect(ok.status).toBe(200);
-      expect(((await ok.json()) as any).token).toBeTruthy();
+      expect(tokenOf(ok)).toBeTruthy();
 
       // The same code on a fresh challenge: already used, so refused.
       const second = (await (await login(base, 'step2', { 'X-Forwarded-For': '10.71.0.2' })).json()) as any;
@@ -370,16 +381,17 @@ describe('trusted device', () => {
       });
       expect(ok.status).toBe(200);
       const setCookie = ok.headers.get('set-cookie') ?? '';
-      expect(setCookie).toMatch(/^bk_device=[a-f0-9]{64};/);
+      const deviceCookie = ok.headers.getSetCookie().find(c => c.startsWith('bk_device='))!;
+      expect(deviceCookie).toMatch(/^bk_device=[a-f0-9]{64};/);
       for (const attr of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=1728000']) {
-        expect(setCookie).toContain(attr);
+        expect(deviceCookie).toContain(attr);
       }
-      const cookie = setCookie.split(';')[0];
+      const cookie = deviceCookie.split(';')[0];
 
       // Same device: straight to a session.
       const next = await login(base, 'dev1', { Cookie: cookie, 'X-Forwarded-For': '10.74.0.9' });
       const body = (await next.json()) as any;
-      expect(body.token).toBeTruthy();
+      expect(tokenOf(next)).toBeTruthy();
       expect(body.mfa_required).toBeUndefined();
 
       // Another client without the cookie still gets the challenge.
@@ -394,7 +406,7 @@ describe('trusted device', () => {
       const e = await enrol(base, 'dev2');
       const c = (await (await login(base, 'dev2', { 'X-Forwarded-For': '10.75.0.1' })).json()) as any;
       const ok = await jsonRequest(base, '/api/auth/mfa/verify', { method: 'POST', body: { mfa_token: c.mfa_token, code: nextCode(e.secret) } });
-      expect(ok.headers.get('set-cookie')).toBeNull();
+      expect(ok.headers.get('set-cookie')).not.toContain('bk_device');
     });
   });
 
@@ -406,7 +418,7 @@ describe('trusted device', () => {
       const eb = await enrol(base, 'dev3b');
       const c = (await (await login(base, 'dev3a', { 'X-Forwarded-For': '10.76.0.1' })).json()) as any;
       const ok = await jsonRequest(base, '/api/auth/mfa/verify', { method: 'POST', body: { mfa_token: c.mfa_token, code: nextCode(ea.secret), remember: true } });
-      const cookie = (ok.headers.get('set-cookie') ?? '').split(';')[0];
+      const cookie = (ok.headers.getSetCookie().find(c => c.startsWith('bk_device=')) ?? '').split(';')[0];
       expect(cookie).toMatch(/^bk_device=/);
 
       // dev3b presents dev3a's cookie: the device is not theirs, so the challenge is still required.
@@ -425,7 +437,7 @@ describe('pending challenges end with a reset', () => {
     await withServer(app, async (base) => {
       const e = await enrol(base, 'ch1');
       const pending = ((await (await login(base, 'ch1')).json()) as any).mfa_token;
-      const adminToken = ((await (await login(base, 'boss3')).json()) as any).token;
+      const adminToken = tokenOf(await login(base, 'boss3'));
       const reset = await jsonRequest(base, `/api/admin/users/${targetId}/mfa/reset`, { method: 'POST', headers: { Authorization: `Bearer ${adminToken}` } });
       expect(reset.status).toBe(200);
       const late = await jsonRequest(base, '/api/auth/mfa/verify', { method: 'POST', body: { mfa_token: pending, code: nextCode(e.secret) } });
@@ -445,8 +457,9 @@ describe('disabling and resetting the factor', () => {
       expect(far.status).toBe(401); // two steps ahead is outside the window
       const ok = await jsonRequest(base, '/api/auth/mfa', { method: 'DELETE', headers: e.auth, body: { password: PASSWORD, code: nextCode(e.secret) } });
       expect(ok.status).toBe(200);
-      const next = (await (await login(base, 'off1')).json()) as any;
-      expect(next.token).toBeTruthy();
+      const nextRes = await login(base, 'off1');
+      const next = (await nextRes.json()) as any;
+      expect(tokenOf(nextRes)).toBeTruthy();
       expect(next.mfa_required).toBeUndefined();
     });
   });
@@ -456,15 +469,16 @@ describe('disabling and resetting the factor', () => {
     addUser('boss', 'admin');
     await withServer(app, async (base) => {
       await enrol(base, 'lost1');
-      const adminToken = ((await (await login(base, 'boss')).json()) as any).token;
-      const lostToken = ((await (await login(base, 'lost1')).json()) as any).token;
+      const adminToken = tokenOf(await login(base, 'boss'));
+      const lostToken = tokenOf(await login(base, 'lost1'));
       expect(lostToken).toBeFalsy(); // the factor is enabled, so this is a challenge, not a session
 
       const asUser = await jsonRequest(base, `/api/admin/users/${lostId}/mfa/reset`, { method: 'POST', headers: { Authorization: `Bearer ${adminToken}` } });
       expect(asUser.status).toBe(200);
 
-      const after = (await (await login(base, 'lost1')).json()) as any;
-      expect(after.token).toBeTruthy();
+      const afterRes = await login(base, 'lost1');
+      const after = (await afterRes.json()) as any;
+      expect(tokenOf(afterRes)).toBeTruthy();
       expect(after.mfa_required).toBeUndefined();
     });
   });
@@ -473,7 +487,7 @@ describe('disabling and resetting the factor', () => {
     const targetId = addUser('target1');
     addUser('plainuser');
     await withServer(app, async (base) => {
-      const token = ((await (await login(base, 'plainuser')).json()) as any).token;
+      const token = tokenOf(await login(base, 'plainuser'));
       const res = await jsonRequest(base, `/api/admin/users/${targetId}/mfa/reset`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
       expect(res.status).toBe(403);
     });
@@ -489,7 +503,7 @@ describe('trusted devices end with a password change', () => {
       const e = await enrol(base, 'pw1');
       const c = (await (await login(base, 'pw1')).json()) as any;
       const ok = await jsonRequest(base, '/api/auth/mfa/verify', { method: 'POST', body: { mfa_token: c.mfa_token, code: nextCode(e.secret), remember: true } });
-      const cookie = (ok.headers.get('set-cookie') ?? '').split(';')[0];
+      const cookie = (ok.headers.getSetCookie().find(c => c.startsWith('bk_device=')) ?? '').split(';')[0];
       expect(cookie).toMatch(/^bk_device=/);
 
       const change = await jsonRequest(base, '/api/auth/change-password', {
@@ -511,9 +525,9 @@ describe('trusted devices end with a password change', () => {
       const e = await enrol(base, 'pw2');
       const c = (await (await login(base, 'pw2')).json()) as any;
       const ok = await jsonRequest(base, '/api/auth/mfa/verify', { method: 'POST', body: { mfa_token: c.mfa_token, code: nextCode(e.secret), remember: true } });
-      const cookie = (ok.headers.get('set-cookie') ?? '').split(';')[0];
+      const cookie = (ok.headers.getSetCookie().find(c => c.startsWith('bk_device=')) ?? '').split(';')[0];
 
-      const adminToken = ((await (await login(base, 'boss2')).json()) as any).token;
+      const adminToken = tokenOf(await login(base, 'boss2'));
       const reset = await jsonRequest(base, `/api/admin/users/${targetId}/password`, {
         method: 'PATCH', headers: { Authorization: `Bearer ${adminToken}` }, body: { password: NEW_PASSWORD },
       });

@@ -8,9 +8,9 @@ import {
 describe('TOTP secret storage', () => {
   it('round-trips the secret and never stores it in clear', () => {
     const secret = randomBytes(20);
-    const stored = encryptSecret(secret);
+    const stored = encryptSecret(secret, 'u1');
     expect(stored).not.toContain(secret.toString('base64'));
-    expect(decryptSecret(stored).equals(secret)).toBe(true);
+    expect(decryptSecret(stored, 'u1').equals(secret)).toBe(true);
   });
 });
 

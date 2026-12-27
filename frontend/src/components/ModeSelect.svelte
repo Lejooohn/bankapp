@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { onMount, tick } from 'svelte';
   import { modeIcon, modeBadgeStyle } from '../utils/modeIcon.js';
@@ -95,21 +96,19 @@
         <span class="mode-select-placeholder">{placeholder}</span>
       {/if}
     </span>
-    <span class="mode-select-caret" class:open={isOpen}>▼</span>
+    <span class={['mode-select-caret', { open: isOpen }]}>▼</span>
   </button>
 
   {#if isOpen}
     <div
       bind:this={dropdownRef}
-      class="mode-select-dropdown"
-      use:escape={() => (isOpen = false)}
-      class:above={dropdownAbove}
+      class={['mode-select-dropdown', { above: dropdownAbove }]}
+      {@attach fromAction(escape, () => () => (isOpen = false))}
       style={dropdownStyle}
     >
       {#each options as opt (opt.value)}
         <div
-          class="mode-select-option"
-          class:selected={value === opt.value}
+          class={['mode-select-option', { selected: value === opt.value }]}
           onclick={() => select(opt)}
           onkeydown={() => {}}
           role="option"

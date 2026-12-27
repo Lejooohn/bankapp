@@ -11,6 +11,9 @@ services:
     image: postgres:18-alpine
     container_name: ${CONTAINER_PREFIX:-bankapp}-db
     restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    # The database has its own network: the web server, the only container facing the outside, cannot reach it.
+    networks: [db]
     environment:
       POSTGRES_USER: bankapp
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
@@ -39,12 +42,21 @@ services:
         GIT_COMMIT: ${GIT_COMMIT:-dev}
     container_name: ${CONTAINER_PREFIX:-bankapp}-api
     restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    # Only to write in the backup folder and the shared log, whoever owns them on the host.
+    cap_add: [DAC_OVERRIDE, FOWNER]
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [default, db]
     env_file: .env
     environment:
       <<: *backup-policy
       TZ: Europe/Paris
       NODE_ENV: production
-      DATABASE_URL: postgresql://bankapp:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/bankapp
+      # APP_DB_USER is the role without superuser rights made by scripts/create-app-role.sh (docs/SECURITY.md).
+      DATABASE_URL: postgresql://${APP_DB_USER:-bankapp}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}}@postgres:5432/bankapp
       PORT: 3000
       AUTH_TOKEN:
       # env_file's BACKUP_DIR is the host path used to resolve the volume
@@ -73,6 +85,9 @@ services:
       dockerfile: frontend/Dockerfile.prod
     container_name: ${CONTAINER_PREFIX:-bankapp}-web
     restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     ports:
       - '${WEB_PORT:-5173}:8080'
     environment:
@@ -90,6 +105,8 @@ services:
     image: prodrigestivill/postgres-backup-local:18-alpine
     container_name: ${CONTAINER_PREFIX:-bankapp}-backup
     restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    networks: [db]
     environment:
       TZ: Europe/Paris
       POSTGRES_HOST: postgres
@@ -129,3 +146,4 @@ networks:
   default:
     name: ${NETWORK_NAME:-bankapp-net}
     external: true
+  db:

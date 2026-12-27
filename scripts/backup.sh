@@ -7,6 +7,8 @@
 #
 # Usage (from the project folder, with sudo if Docker needs it):  sudo bash scripts/backup.sh
 set -euo pipefail
+# Backups and temporary dumps hold everyone's data: readable by their owner alone.
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"

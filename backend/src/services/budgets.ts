@@ -60,11 +60,11 @@ export async function getBudgetsByAccount(accountId: string, userId: string): Pr
   return result.rows;
 }
 
-export async function getBudgetById(id: string, userId: string): Promise<Budget | null> {
+export async function getBudgetById(id: string, accountId: string, userId: string): Promise<Budget | null> {
   const result = await pool.query(
     `SELECT b.* FROM budgets b
-     WHERE b.id = $1 AND b.user_id = $2`,
-    [id, userId]
+     WHERE b.id = $1 AND b.user_id = $2 AND b.account_id = $3`,
+    [id, userId, accountId]
   );
   return result.rows[0] || null;
 }
@@ -97,6 +97,7 @@ export async function createBudget(data: CreateBudgetData & { userId: string }):
 export async function updateBudget(
   id: string,
   data: UpdateBudgetData,
+  accountId: string,
   userId: string
 ): Promise<Budget | null> {
   const fields: string[] = [];
@@ -115,12 +116,12 @@ export async function updateBudget(
   if (fields.length === 0) return null;
 
   // The id and user id are the last two parameters: after the loop paramIndex points at the id.
-  values.push(id, userId);
+  values.push(id, userId, accountId);
 
   const result = await pool.query(
     `UPDATE budgets b
      SET ${fields.join(', ')}, updated_at = NOW()
-     WHERE b.id = $${paramIndex} AND b.user_id = $${paramIndex + 1}
+     WHERE b.id = $${paramIndex} AND b.user_id = $${paramIndex + 1} AND b.account_id = $${paramIndex + 2}
      RETURNING b.*`,
     values
   );
@@ -128,11 +129,11 @@ export async function updateBudget(
   return result.rows[0] || null;
 }
 
-export async function deleteBudget(id: string, userId: string): Promise<boolean> {
+export async function deleteBudget(id: string, accountId: string, userId: string): Promise<boolean> {
   const result = await pool.query(
     `DELETE FROM budgets b
-     WHERE b.id = $1 AND b.user_id = $2`,
-    [id, userId]
+     WHERE b.id = $1 AND b.user_id = $2 AND b.account_id = $3`,
+    [id, userId, accountId]
   );
   return (result.rowCount ?? 0) > 0;
 }

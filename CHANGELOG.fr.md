@@ -7,8 +7,54 @@ et la numérotation suit [SemVer](https://semver.org/) (voir `docs/versioning.md
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-27
+
+Une version de sécurité. À lire avant de mettre à jour depuis la 1.5.0 ou une version antérieure.
+
+### À vérifier avant de mettre à jour
+
+- **Faites d'abord une sauvegarde** (`bash scripts/backup.sh`). Les mots de passe et les secrets du second facteur sont convertis au fil des connexions, et les anciennes versions ne savent pas les lire : revenir en arrière demande de restaurer cette sauvegarde.
+- **HTTPS est désormais obligatoire**, sauf sur `localhost`. Pour continuer à ouvrir l'application en HTTP sur un réseau de confiance, mettez `COOKIE_SECURE=false` dans `.env`.
+- **Tout le monde est déconnecté une fois.**
+- **Le conteneur de la base est recréé** (il passe sur son propre réseau). Son volume de données n'est pas touché.
+- **Scripts qui appellent l'API :** la connexion ne renvoie plus de jeton dans la réponse ; elle pose le cookie `bk_session`, dont la valeur peut aussi être envoyée en `Authorization: Bearer`.
+- L'API refuse désormais de démarrer sans `ENCRYPTION_KEY` valide ou avec le mot de passe d'exemple de la base.
+
+### Dépendances
+
+- Le frontend n'utilise plus les écritures dépréciées par Svelte 5 (props de rappel, attachements, objets de classes, balises de déclaration), sans changement visible ; la CI les refuse désormais.
+- Mises à jour mineures de 14 paquets (dont Svelte, Vite, ApexCharts, pdfkit, TypeScript 7.1) et de l'installation de Node dans la CI ; `@types/bcryptjs` retiré, `bcryptjs` fournit ses types.
+
+### Sécurité
+
+- La session est un cookie `HttpOnly`, `Secure`, `SameSite=Strict` au lieu d'un jeton dans le `localStorage`, avec un contrôle CSRF. Tout le monde est déconnecté une fois, et HTTPS est obligatoire (voir `docs/SECURITY.md`).
+- Les mots de passe sont hachés avec Argon2id ; les anciennes empreintes sont remplacées à la connexion suivante.
+- Les secrets du second facteur n'utilisent plus directement la clé des sauvegardes et sont liés à leur utilisateur.
+- Les sessions duraient 9 ou 10 heures au lieu de 8, et les vérifications de connexion plus d'une heure au lieu de 5 minutes.
+- La déconnexion depuis l'écran verrouillé et le changement de mot de passe ferment maintenant les sessions côté serveur.
+- Les saisies sont bornées et contrôlées (longueurs, dates, montants, paramètres de recherche) ; les erreurs ne révèlent plus de messages internes.
+- Exports, imports, sauvegardes et restaurations sont limités par utilisateur. Deux générations d'échéances ne peuvent plus créer de doublons.
+- Les conteneurs ont moins de droits, la base a son propre réseau, et la production refuse de démarrer sans ses secrets.
+- Rôle de base de données facultatif sans droits de superutilisateur (`scripts/create-app-role.sh`). Intégration continue pour les tests, les dépendances, les secrets et les images.
+- Le journal du conteneur web n'enregistre plus les paramètres d'URL.
+
+### Corrigé
+
+- Renommer une catégorie échouait avec une erreur serveur.
+- L'export PDF ouvrait une page « non autorisé ».
+- Un mot de passe erroné à l'écran verrouillé, dans la double authentification ou au changement de mot de passe ne déconnecte plus.
+- Recherche d'opérations : un montant se trouve aussi quand il est saisi comme il s'affiche, avec une virgule (`28,18`), et plus seulement avec un point.
+- La suppression d'un utilisateur affichait un bout de code à la place de la question.
+- Export : les fichiers CSV et PDF suivent maintenant la recherche et le filtre de catégorie en cours (ils étaient ignorés), avec la même correspondance que la liste.
+- Recherche d'opérations : les caractères ajoutés affinent maintenant les résultats (ils restaient ceux de la première recherche).
+
 ### Modifié
 
+- Les boutons de suppression se maintiennent enfoncés pour confirmer, y compris la suppression des opérations sélectionnées, qui n'avait aucune confirmation.
+- Le menu d'un compte se déploie depuis ses trois points et s'ouvre vers le haut en bas de liste.
+- Le mode sombre et la langue sont des interrupteurs dont le bouton s'étire en glissant. Celui de la langue est placé entre « FR » et « EN ».
+- Le bouton de filtre « À pointer » disparaît : c'est la carte « À pointer » des soldes qui filtre, et elle affiche le nombre d'opérations restantes.
+- Le champ de recherche des opérations est replié sur sa loupe et se déploie au survol ou au clic. Il est maintenant placé après les boutons de filtre.
 - Le README existe en deux langues (`README.md`, `README.fr.md`). Son guide suit l'interface actuelle : noms des boutons, sauvegardes, export, échéancier et projection.
 
 ## [1.5.0] - 2026-12-26

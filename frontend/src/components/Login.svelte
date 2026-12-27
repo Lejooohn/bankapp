@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { login, verifyMfa } from '../lib/api.js';
   import { lang, t } from '../lib/i18n.ts';
   import { shake, reducedMotion } from '../lib/motion.ts';
@@ -86,7 +87,7 @@
 </script>
 
 <div class="login-wrap">
-  <div class="login-card" use:shake={failures}>
+  <div class="login-card" {@attach fromAction(shake, () => failures)}>
     <div class="login-icon">🏦</div>
     <h1>BankApp</h1>
 

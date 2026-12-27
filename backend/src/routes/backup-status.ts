@@ -6,29 +6,23 @@ import { listSafetySnapshots } from '../services/backup-restore-apply.js';
 import { listBackups } from '../services/backup-files.js';
 import { automaticBackupHealth, getBackupPolicy, nextBackupRun } from '../services/backup-policy.js';
 import { getWalGap } from '../services/wal-monitor.js';
-import { hashTokenForStorage, errMsg, checkAccountOwnership } from '../lib/shared.js';
+import { errMsg, checkAccountOwnership } from '../lib/shared.js';
+import { readSessionToken, userIdForToken } from '../lib/session.js';
 
 const router = express.Router();
 
 // Backup Status (requires auth - manual token verification before middleware)
 router.get('/api/backup/status', async (req, res) => {
-  const header = req.headers.authorization;
-  if (!header) {
+  const token = readSessionToken(req);
+  if (!token) {
     return res.status(401).json({ error: 'Not authenticated' });
   }
 
-  const token = header.replace('Bearer ', '');
   try {
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
-
-    if (sessionResult.rows.length === 0) {
+    const userId = await userIdForToken(token);
+    if (!userId) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
-    const userId = sessionResult.rows[0].user_id;
     const userRole = (await pool.query('SELECT role FROM users WHERE id = $1', [userId])).rows[0]?.role;
     const isAdmin = userRole === 'admin';
 
@@ -68,23 +62,16 @@ router.get('/api/backup/status', async (req, res) => {
 
 // GET /api/backup/wal-status - Monitor WAL gap (admin only)
 router.get('/api/backup/wal-status', async (req, res) => {
-  const header = req.headers.authorization;
-  if (!header) {
+  const token = readSessionToken(req);
+  if (!token) {
     return res.status(401).json({ error: 'Not authenticated' });
   }
 
-  const token = header.replace('Bearer ', '');
   try {
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
-
-    if (sessionResult.rows.length === 0) {
+    const userId = await userIdForToken(token);
+    if (!userId) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
-    const userId = sessionResult.rows[0].user_id;
     const userRole = (await pool.query('SELECT role FROM users WHERE id = $1', [userId])).rows[0]?.role;
 
     if (userRole !== 'admin') {

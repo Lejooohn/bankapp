@@ -10,13 +10,55 @@ export const TRUSTED_DEVICE_TTL_MS = 20 * 24 * 60 * 60 * 1000;
 export const DEVICE_COOKIE = 'bk_device';
 export const RECOVERY_CODE_COUNT = 10;
 
-export function encryptSecret(secret: Buffer): string {
-  return encryptBuffer(secret).toString('base64');
+// TOTP secrets have their own key, never the one of the backups: TOTP_ENCRYPTION_KEY when set, else a key
+// derived from ENCRYPTION_KEY (HKDF). The user id is authenticated with the ciphertext, so a secret copied onto
+// another user's row does not decrypt. Stored as "v2." + base64(nonce || ciphertext || tag).
+const V2 = 'v2.';
+
+function hexKey(name: string): Buffer | null {
+  const value = process.env[name];
+  return value && /^[0-9a-fA-F]{64}$/.test(value) && !/^0+$/.test(value) ? Buffer.from(value, 'hex') : null;
 }
 
-export function decryptSecret(stored: string): Buffer {
-  return decryptBuffer(Buffer.from(stored, 'base64'));
+// Keys that may have written a secret, the one used for new secrets first.
+function totpKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  const own = hexKey('TOTP_ENCRYPTION_KEY');
+  if (own) keys.push(own);
+  const master = hexKey('ENCRYPTION_KEY');
+  if (master) keys.push(Buffer.from(crypto.hkdfSync('sha256', master, Buffer.alloc(0), 'bankapp-totp-v2', 32)));
+  if (keys.length === 0) throw new Error('ENCRYPTION_KEY env var must be 64 hex characters (32 bytes)');
+  return keys;
 }
+
+export function encryptSecret(secret: Buffer, userId: string): string {
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', totpKeys()[0], nonce, { authTagLength: 16 });
+  cipher.setAAD(Buffer.from(userId));
+  const body = Buffer.concat([cipher.update(secret), cipher.final()]);
+  return V2 + Buffer.concat([nonce, body, cipher.getAuthTag()]).toString('base64');
+}
+
+export function decryptSecret(stored: string, userId: string): Buffer {
+  // Written by an earlier version: encrypted with the backup key.
+  if (!stored.startsWith(V2)) return decryptBuffer(Buffer.from(stored, 'base64'));
+  const data = Buffer.from(stored.slice(V2.length), 'base64');
+  if (data.length < 28) throw new Error('Invalid encrypted data: too short');
+  let failure: unknown;
+  for (const key of totpKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, data.subarray(0, 12), { authTagLength: 16 });
+      decipher.setAAD(Buffer.from(userId));
+      decipher.setAuthTag(data.subarray(data.length - 16));
+      return Buffer.concat([decipher.update(data.subarray(12, data.length - 16)), decipher.final()]);
+    } catch (err) {
+      failure = err;
+    }
+  }
+  throw failure;
+}
+
+export const isCurrentSecretFormat = (stored: string) => stored.startsWith(V2);
 
 export function randomToken(): string {
   return crypto.randomBytes(32).toString('hex');

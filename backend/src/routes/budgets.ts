@@ -112,7 +112,7 @@ router.get('/accounts/:accountId/budgets/:budgetId', async (req, res) => {
         return res.status(404).json({ error: 'Compte introuvable' });
       }
       
-      const budget = await getBudgetById(budgetId, req.user.id);
+      const budget = await getBudgetById(budgetId, accountId, req.user.id);
       if (!budget) {
         return res.status(404).json({ error: 'Budget introuvable' });
       }
@@ -189,7 +189,7 @@ router.put('/accounts/:accountId/budgets/:budgetId', async (req, res) => {
         return res.status(400).json({ error: 'Catégorie introuvable' });
       }
 
-      const budget = await updateBudget(budgetId, parsed.data, req.user.id);
+      const budget = await updateBudget(budgetId, parsed.data, accountId, req.user.id);
       if (!budget) {
         return res.status(404).json({ error: 'Budget introuvable' });
       }
@@ -219,7 +219,7 @@ router.delete('/accounts/:accountId/budgets/:budgetId', async (req, res) => {
         return res.status(404).json({ error: 'Compte introuvable' });
       }
       
-      const success = await deleteBudget(budgetId, req.user.id);
+      const success = await deleteBudget(budgetId, accountId, req.user.id);
       if (!success) {
         return res.status(404).json({ error: 'Budget introuvable' });
       }

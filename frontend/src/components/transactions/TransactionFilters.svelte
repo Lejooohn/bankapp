@@ -94,7 +94,7 @@
     </div>
     <div class="presets">
       {#each presets as p}
-        <button type="button" class="preset" class:on={isPreset(p)} onclick={() => applyPreset(p)}>{$t(p.label)}</button>
+        <button type="button" class={['preset', { on: isPreset(p) }]} onclick={() => applyPreset(p)}>{$t(p.label)}</button>
       {/each}
     </div>
   </section>
@@ -110,7 +110,7 @@
     <h3 class="field-label">{$t('Pointage')}</h3>
     <div class="segmented" role="group" aria-label={$t('Pointage')}>
       {#each states as s}
-        <button type="button" class:on={filterReconciled === s.value} aria-pressed={filterReconciled === s.value} onclick={() => (filterReconciled = s.value)}>{$t(s.label)}</button>
+        <button type="button" class={{ on: filterReconciled === s.value }} aria-pressed={filterReconciled === s.value} onclick={() => (filterReconciled = s.value)}>{$t(s.label)}</button>
       {/each}
     </div>
   </section>

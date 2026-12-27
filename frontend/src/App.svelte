@@ -4,7 +4,7 @@
   import Login from './components/Login.svelte';
   import LockScreen from './components/LockScreen.svelte';
   import Toaster from './components/Toaster.svelte';
-  import { getToken, clearToken } from './lib/api.js';
+  import { isSignedIn, logout } from './lib/api.js';
   import { loadCategoryColors } from './utils/categoryColor.svelte.js';
   import { loadThemePreferences } from './lib/theme.ts';
   import { t } from './lib/i18n.ts';
@@ -13,7 +13,7 @@
   const LOCK_DELAY = 15 * 60 * 1000; // 15 minutes
   const HEALTH_CHECK_INTERVAL = 30 * 1000; // 30 seconds
 
-  let authenticated = $state(!!getToken());
+  let authenticated = $state(isSignedIn());
   let locked = $state(false);
   let lockTimer;
   let healthCheckTimer;
@@ -118,8 +118,8 @@
     locked = true;
   }
 
-  function onLogout() {
-    clearToken();
+  async function onLogout() {
+    await logout(); // ends the session on the server, not only on this screen
     authenticated = false;
     locked = false;
     clearTimeout(lockTimer);

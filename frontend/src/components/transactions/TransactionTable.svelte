@@ -83,7 +83,7 @@
       <tbody>
         {#each displayed as tx, i (tx.id)}
           {#if i === 0 || !sameMonthYear(tx.date, displayed[i-1].date)}
-            {@const n = monthCounts.get(getMonthKey(tx.date)) ?? 0}
+            {const n = $derived(monthCounts.get(getMonthKey(tx.date)) ?? 0)}
             <tr class="month-sep-row {i === 0 ? 'month-sep-first' : ''}">
               <td colspan="8" class="month-sep-container">
                 <div class="month-sep-inner">
@@ -94,7 +94,7 @@
                     aria-expanded={!collapsedMonths.has(getMonthKey(tx.date))}
                     onclick={() => onmonthtoggle(tx.date)}
                   >
-                    <span class="month-sep-chevron" class:collapsed={collapsedMonths.has(getMonthKey(tx.date))}><Icon name="chevron-down" /></span>
+                    <span class={['month-sep-chevron', { collapsed: collapsedMonths.has(getMonthKey(tx.date)) }]}><Icon name="chevron-down" /></span>
                   </button>
                   <span class="month-sep-label">{fmtMonthYear(tx.date, locale)}</span>
                   <span class="month-sep-count" title="{n} {$t('opération(s)')}"><strong>{n}</strong> {n === 1 ? $t('opération') : $t('opérations')}</span>

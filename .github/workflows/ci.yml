@@ -26,6 +26,7 @@ jobs:
           npm ci
           npm test
           npm run build
+          npm audit --audit-level=high
 
       - name: Backend (build and tests)
         working-directory: backend
@@ -33,9 +34,42 @@ jobs:
           npm ci
           npm run build
           npm test
+          npm audit --audit-level=high
 
       - name: Frontend (build)
         working-directory: frontend
         run: |
           npm ci
           npm run build
+          npm audit --audit-level=high
+
+      - name: No deprecated Svelte syntax
+        working-directory: frontend
+        run: |
+          report=$(npx svelte-check --output machine || true)
+          echo "$report" | grep -q ' COMPLETED '
+          ! echo "$report" | grep -i ' WARNING .*deprecated'
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No secret file or private key is committed
+        run: |
+          ! git ls-files | grep -E '(^|/)(\.env($|\.)|\.private-values\.json$|.*\.(pem|key|p12)$|id_(rsa|ed25519)$)' | grep -vE '\.env(\.[a-z]+)?\.example$|\.env\.example$'
+          ! git grep -nE 'BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16}' -- . ':!.github/workflows/ci.yml'
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the images
+        run: |
+          docker build -f backend/Dockerfile --target prod -t bankapp-ci-api .
+          docker build -f frontend/Dockerfile.prod -t bankapp-ci-web .
+      - name: Fail on a fixable critical vulnerability
+        run: |
+          for image in bankapp-ci-api bankapp-ci-web; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --severity CRITICAL --ignore-unfixed --exit-code 1 "$image"
+          done

@@ -1,16 +1,16 @@
 <script>
+  let { onclose, oncreated } = $props();
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher } from 'svelte';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
-  const dispatch = createEventDispatcher();
   let name = $state(''), bankName = $state(''), balance = $state(0), accountType = $state('checking'), loading = $state(false), error = $state('');
 
   function handleOverlayClick() {
     if (window.getSelection().toString() === '') {
-      dispatch('close');
+      onclose?.();
     }
   }
 
@@ -20,13 +20,13 @@
     try {
       const newAccount = await api.post('/api/accounts', { name, bank_name: bankName || null, balance: balance || 0, account_type: accountType });
       toast($t('Compte créé'));
-      dispatch('created', { accountId: newAccount.id, accountType: accountType });
+      oncreated?.({ accountId: newAccount.id, accountType: accountType });
     } catch (e) { error = e.message; }
     finally { loading = false; }
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} {@attach fromAction(escape, () => handleOverlayClick)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Nouveau compte')}</h2>
     {#if error}<div class="error-banner">{error}</div>{/if}
@@ -50,7 +50,7 @@
       <input type="number" bind:value={balance} placeholder="0.00" step="0.01" style="font-family:var(--font-mono);" /></label>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-ghost" onclick={() => dispatch('close')}>{$t('Annuler')}</button>
+      <button class="btn btn-ghost" onclick={() => onclose?.()}>{$t('Annuler')}</button>
       <button class="btn btn-primary" onclick={handleSubmit} disabled={loading}>
         {loading ? $t('Création…') : $t('Créer le compte')}
       </button>

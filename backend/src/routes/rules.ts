@@ -4,7 +4,7 @@ import express from 'express';
 import pool from '../db.js';
 import { broadcastTransactionsChanged } from './events.js';
 import { errMsg, checkAccountOwnership, buildRuleMatchCondition, mergePatterns } from '../lib/shared.js';
-import { ruleSchema, patchRuleSchema, applyRulesSchema } from '../lib/schemas.js';
+import { ruleSchema, patchRuleSchema, applyRulesSchema, addPatternsSchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -108,8 +108,9 @@ router.delete('/api/accounts/:id/rules/:ruleId', async (req, res) => {
 
 router.patch('/api/accounts/:id/rules/:ruleId/add-patterns', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { tiers, details } = req.body;
-  if (!tiers && !details) return res.status(400).json({ error: 'Au moins un pattern est requis' });
+  const parsed = addPatternsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Au moins un pattern est requis' });
+  const { tiers, details } = parsed.data;
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -255,7 +256,7 @@ router.post('/api/accounts/:id/apply-rules', async (req, res) => {
       }
 
       await client.query('COMMIT');
-      console.log(`[apply-rules] Account ${req.params.id}: Updated ${updated} total transactions across ${ruleUpdates.length} rules`, ruleUpdates);
+      console.log(`[apply-rules] Account ${req.params.id}: Updated ${updated} total transactions across ${ruleUpdates.length} rules`);
       if (updated > 0) broadcastTransactionsChanged(req.user.id, req.params.id);
       res.json({ updated });
     } catch (err: any) {
@@ -372,8 +373,9 @@ router.get('/api/accounts/:id/rules/:ruleId/matches', async (req, res) => {
 
 router.post('/api/accounts/:id/rules/:ruleId/apply', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { excludeIds } = req.body || {};
-  const excludedList = Array.isArray(excludeIds) ? excludeIds : [];
+  const parsed = applyRulesSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
+  const excludedList = parsed.data.excludeIds ?? [];
 
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {

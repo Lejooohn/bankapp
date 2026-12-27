@@ -44,12 +44,14 @@ deleted: transactions get a `deleted_at` timestamp and are purged after 30 days.
 
 ## Authentication flow
 
-1. `POST /api/auth/login` checks the password (bcrypt, always run, so timing does not reveal the username).
+1. `POST /api/auth/login` checks the password (Argon2id, always run, so timing does not reveal the username).
 2. If the user has an active second factor and the request has no valid trusted-device cookie, the API returns a
    challenge (`mfa_token`, 5 minutes). No session exists yet.
 3. `POST /api/auth/mfa/verify` checks a TOTP code (accepted once) or a recovery code, then creates the session.
-4. Sessions are random 256-bit tokens sent as `Authorization: Bearer`. Only their SHA-256 hash is stored, with an
-   8-hour expiry. The frontend keeps the token in `localStorage` (see the limitations in the README).
+4. Sessions are random 256-bit tokens in the `bk_session` cookie (`HttpOnly; Secure; SameSite=Strict`, path
+   `/api`). Only their SHA-256 hash is stored, with an 8-hour expiry computed by the database. Non-browser clients
+   may send the same token as `Authorization: Bearer`.
+5. A state-changing request authenticated by the cookie needs `X-Bankapp-Request: 1` and must not be cross-site.
 
 ## Frontend
 

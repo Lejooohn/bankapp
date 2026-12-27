@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { t } from '../lib/i18n.ts';
   import { stopPropagation } from '../lib/events';
@@ -215,7 +216,7 @@
         <span class="category-select-placeholder">{label}</span>
       {/if}
     </span>
-    <span class="category-select-icon" class:open={isOpen}>▼</span>
+    <span class={['category-select-icon', { open: isOpen }]}>▼</span>
   </button>
 
   {#if showSuggestion && !isOpen}
@@ -231,7 +232,7 @@
     <div
       bind:this={dropdownRef}
       class="category-select-dropdown"
-      use:escape={() => { isOpen = false; buttonRef?.focus(); }}
+      {@attach fromAction(escape, () => () => { isOpen = false; buttonRef?.focus(); })}
       style={dropdownStyle}
       role="listbox"
     >
@@ -258,9 +259,7 @@
 
       <button
         type="button"
-        class="opt none-opt"
-        class:active={active === 0}
-        class:selected={!value}
+        class={['opt none-opt', { active: active === 0, selected: !value }]}
         role="option"
         aria-selected={!value}
         onclick={() => select('')}
@@ -273,8 +272,8 @@
         <div class="group-title">{$t('Les plus utilisées')}</div>
         <div class="chips">
           {#each top as cat (cat)}
-            {@const item = navItems[1 + top.indexOf(cat)]}
-            <button type="button" class="opt cat-badge cat-chip" class:active={active === idx(item)} class:selected={value === cat}
+            {const item = $derived(navItems[1 + top.indexOf(cat)])}
+            <button type="button" class={['opt cat-badge cat-chip', { active: active === idx(item), selected: value === cat }]}
               style={catStyle(cat)} role="option" aria-selected={value === cat}
               onclick={() => select(cat)} onmousemove={() => (active = idx(item))}>
               <Icon name={categoryIcon(cat)} size={14} />{cat}{#if value === cat}<span class="check">✓</span>{/if}
@@ -287,8 +286,8 @@
         {#if top.length}<div class="group-title">{$t('Toutes les catégories')}</div>{/if}
         <div class="chips">
           {#each rest as cat, i (cat)}
-            {@const item = navItems[1 + top.length + i]}
-            <button type="button" class="opt cat-badge cat-chip" class:active={active === idx(item)} class:selected={value === cat}
+            {const item = $derived(navItems[1 + top.length + i])}
+            <button type="button" class={['opt cat-badge cat-chip', { active: active === idx(item), selected: value === cat }]}
               style={catStyle(cat)} role="option" aria-selected={value === cat}
               onclick={() => select(cat)} onmousemove={() => (active = idx(item))}>
               <Icon name={categoryIcon(cat)} size={14} />{cat}{#if value === cat}<span class="check">✓</span>{/if}
@@ -300,8 +299,8 @@
       {/if}
 
       {#if canCreate}
-        {@const item = navItems[navItems.length - 1]}
-        <button type="button" class="opt create-opt" class:active={active === idx(item)} disabled={creating}
+        {const item = $derived(navItems[navItems.length - 1])}
+        <button type="button" class={['opt create-opt', { active: active === idx(item) }]} disabled={creating}
           onclick={createCategory} onmousemove={() => (active = idx(item))}>
           <span class="plus">+</span> {$t('Créer')} « {searchQuery.trim()} »
         </button>

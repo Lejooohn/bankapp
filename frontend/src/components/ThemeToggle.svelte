@@ -16,8 +16,7 @@
 </script>
 
 <button
-  class="side-row theme-switch"
-  class:disabled={$themeSchedule.enabled}
+  class={['side-row theme-switch', { disabled: $themeSchedule.enabled }]}
   role="switch"
   aria-checked={$theme === 'dark'}
   aria-disabled={$themeSchedule.enabled}
@@ -26,7 +25,7 @@
 >
   <span class="side-row-icon"><Icon name={$theme === 'dark' ? 'moon' : 'sun'} /></span>
   <span class="side-row-label">{$t('Mode sombre')}</span>
-  <span class="switch-track" class:active={$theme === 'dark'}><span class="switch-thumb"></span></span>
+  <span class={['switch-track', { active: $theme === 'dark' }]}><span class="switch-thumb"></span></span>
 </button>
 
 <button class="side-row" onclick={() => (showScheduleModal = true)}>
@@ -35,7 +34,7 @@
 </button>
 
 {#if showScheduleModal}
-  <ThemeScheduleModal on:close={() => (showScheduleModal = false)} />
+  <ThemeScheduleModal onclose={() => (showScheduleModal = false)} />
 {/if}
 
 <style>

@@ -59,25 +59,25 @@ export interface UpdateBudgetData {
 
 export const createBudgetSchema = z.object({
   category_id: z.string().uuid().optional(),
-  name: z.string().min(1, 'Le nom est requis'),
-  amount: z.number().positive('Le montant doit être positif'),
+  name: z.string().min(1, 'Le nom est requis').max(100),
+  amount: z.number().positive('Le montant doit être positif').max(999_999_999_999),
   currency: z.string().length(3).optional(),
   period: z.enum(['daily', 'weekly', 'monthly', 'yearly']).optional(),
-  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide (format: YYYY-MM-DD)').optional(),
-  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide').optional(),
+  start_date: z.iso.date('Date invalide (format: YYYY-MM-DD)').optional(),
+  end_date: z.iso.date('Date invalide').optional(),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Couleur invalide').optional(),
-  description: z.string().optional()
+  description: z.string().max(2000).optional()
 });
 
 export const updateBudgetSchema = z.object({
   category_id: z.string().uuid().optional(),
-  name: z.string().min(1, 'Le nom est requis').optional(),
-  amount: z.number().positive('Le montant doit être positif').optional(),
+  name: z.string().min(1, 'Le nom est requis').max(100).optional(),
+  amount: z.number().positive('Le montant doit être positif').max(999_999_999_999).optional(),
   currency: z.string().length(3).optional(),
   period: z.enum(['daily', 'weekly', 'monthly', 'yearly']).optional(),
-  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide').optional(),
-  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide').optional(),
+  start_date: z.iso.date('Date invalide').optional(),
+  end_date: z.iso.date('Date invalide').optional(),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Couleur invalide').optional(),
-  description: z.string().optional(),
+  description: z.string().max(2000).optional(),
   is_active: z.boolean().optional()
 });

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.ts';
@@ -11,9 +12,8 @@
   import NoUpdatesModal from './NoUpdatesModal.svelte';
 
   // knownCategories: names that exist in the account; null while unknown, so nothing is flagged by mistake.
-  let { account, preview = [], knownCategories = null }: { account: any; preview?: any[]; knownCategories?: string[] | null } = $props();
+  let { account, preview = [], knownCategories = null, onapplied, oncancel }: { account: any; preview?: any[]; knownCategories?: string[] | null; onapplied?: (payload?: any) => void; oncancel?: (payload?: any) => void } = $props();
 
-  const dispatch = createEventDispatcher();
   type View = 'all' | 'new' | 'replace';
   let view = $state<View>('all');
   let details = $state<any[]>([]);
@@ -115,7 +115,7 @@
       if (updated === 0) showNoUpdatesModal = true;
       else {
         toast($t('Règles appliquées'));
-        dispatch('applied', { updated });
+        onapplied?.({ updated });
       }
     } catch (e) {
       console.error(e);
@@ -127,11 +127,11 @@
 
   function handleNoUpdatesClose() {
     showNoUpdatesModal = false;
-    dispatch('cancel');
+    oncancel?.();
   }
 
   function handleOverlayClick() {
-    if (window.getSelection().toString() === '') dispatch('cancel');
+    if (window.getSelection().toString() === '') oncancel?.();
   }
 
   let locale = $derived($lang === 'fr' ? 'fr-FR' : 'en-US');
@@ -140,20 +140,20 @@
   const operations = (n: number) => `${n} ${n > 1 ? $t('opérations') : $t('opération')}`;
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} {@attach fromAction(escape, () => handleOverlayClick)} role="presentation">
   <div class="modal-box apply-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="apply-title" tabindex="-1">
     <header class="head">
       <div>
         <h2 id="apply-title">{$t('Appliquer les règles')}</h2>
         <p class="sub">{$t('Vérifiez les changements, puis décochez ceux que vous ne voulez pas.')}</p>
       </div>
-      <button class="btn-icon" onclick={() => dispatch('cancel')} aria-label={$t('Fermer')} title={$t('Fermer')}><Icon name="x" /></button>
+      <button class="btn-icon" onclick={() => oncancel?.()} aria-label={$t('Fermer')} title={$t('Fermer')}><Icon name="x" /></button>
     </header>
 
     {#if !loading && rules.length > 0}
       <div class="tabs" role="group" aria-label={$t('Filtrer')}>
         {#each [['all', $t('Toutes'), counts.all], ['new', $t('Sans catégorie'), counts.new], ['replace', $t('Remplacements'), counts.replace]] as [key, label, count] (key)}
-          <button class="tab" class:active={view === key} class:warn={key === 'replace' && Number(count) > 0} aria-pressed={view === key} onclick={() => setView(key as View)}>
+          <button class={['tab', { active: view === key, warn: key === 'replace' && Number(count) > 0 }]} aria-pressed={view === key} onclick={() => setView(key as View)}>
             <span class="tab-count">{count}</span>
             <span>{label}</span>
           </button>
@@ -182,10 +182,10 @@
         <div class="state-empty">{$t('Aucune opération dans cette vue.')}</div>
       {:else}
         {#each visible as rule (rule.id)}
-          {@const list = shown(rule, view)}
-          {@const on = checkedCount(list)}
-          {@const expanded = open.has(rule.id)}
-          <section class="rule" class:expanded class:off={on === 0 && list.length > 0}>
+          {const list = $derived(shown(rule, view))}
+          {const on = $derived(checkedCount(list))}
+          {const expanded = $derived(open.has(rule.id))}
+          <section class={['rule', { expanded, off: on === 0 && list.length > 0 }]}>
             <div class="rule-head">
               <input
                 type="checkbox"
@@ -221,7 +221,7 @@
               <ul class="ops">
                 {#each list as tx (tx.id)}
                   <li>
-                    <label class="op" class:off={excluded.has(tx.id)}>
+                    <label class={['op', { off: excluded.has(tx.id) }]}>
                       <input type="checkbox" checked={!excluded.has(tx.id)} onchange={(e) => setChecked([tx], e.currentTarget.checked)} />
                       <span class="op-date">{day(tx.date)}</span>
                       <span class="op-main">
@@ -229,13 +229,13 @@
                         {#if tx.details}<span class="op-details">{tx.details}</span>{/if}
                         {#if tx.category}
                           <span class="op-change">
-                            <span class="old" class:kept={excluded.has(tx.id)}>{tx.category}</span>
+                            <span class={['old', { kept: excluded.has(tx.id) }]}>{tx.category}</span>
                             <span aria-hidden="true">→</span>
                             <span class="new">{rule.category}</span>
                           </span>
                         {/if}
                       </span>
-                      <span class="op-amount" class:pos={Number(tx.amount) > 0}>{money(tx.amount)}</span>
+                      <span class={['op-amount', { pos: Number(tx.amount) > 0 }]}>{money(tx.amount)}</span>
                     </label>
                   </li>
                 {/each}
@@ -251,7 +251,7 @@
 
     <footer class="foot">
       <span class="total" aria-live="polite">{operations(selected)} {selected > 1 ? $t('sélectionnées') : $t('sélectionnée')}</span>
-      <button class="btn btn-ghost" onclick={() => dispatch('cancel')}>{$t('Annuler')}</button>
+      <button class="btn btn-ghost" onclick={() => oncancel?.()}>{$t('Annuler')}</button>
       <button class="btn btn-primary" onclick={apply} disabled={isApplying || loading || selected === 0 || (rules.length > 0 && details.length === 0)}>
         {#if isApplying}<span class="spinner"></span>{/if}
         {isApplying ? $t('Application…') : $t('Appliquer')}

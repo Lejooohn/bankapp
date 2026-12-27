@@ -17,22 +17,22 @@ describe('updateBudget parameter binding', () => {
   });
 
   it('binds a single changed field with the id and user id after it', async () => {
-    await updateBudget('b1', { amount: 90 }, 'u1');
+    await updateBudget('b1', { amount: 90 }, 'a1', 'u1');
     const [sql, params] = query.mock.calls[0];
-    expect(params).toEqual([90, 'b1', 'u1']);
+    expect(params).toEqual([90, 'b1', 'u1', 'a1']);
     expect(placeholders(sql).every(n => n >= 1 && n <= params.length)).toBe(true);
     expect(sql).toContain('WHERE b.id = $2 AND b.user_id = $3');
   });
 
   it('binds several changed fields in order', async () => {
-    await updateBudget('b1', { name: 'Loisirs', is_active: false }, 'u1');
+    await updateBudget('b1', { name: 'Loisirs', is_active: false }, 'a1', 'u1');
     const [sql, params] = query.mock.calls[0];
-    expect(params).toEqual(['Loisirs', false, 'b1', 'u1']);
+    expect(params).toEqual(['Loisirs', false, 'b1', 'u1', 'a1']);
     expect(sql).toContain('WHERE b.id = $3 AND b.user_id = $4');
   });
 
   it('returns null without querying when nothing changes', async () => {
-    expect(await updateBudget('b1', {}, 'u1')).toBeNull();
+    expect(await updateBudget('b1', {}, 'a1', 'u1')).toBeNull();
     expect(query).not.toHaveBeenCalled();
   });
 });

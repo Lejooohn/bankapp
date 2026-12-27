@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { catStyle } from '../utils/categoryColor.svelte.js';
   import { lang, t } from '../lib/i18n.ts';
   import CategorySelect from './CategorySelect.svelte';
@@ -10,14 +11,13 @@
   import AddToRuleModal from './AddToRuleModal.svelte';
   import DateInput from './DateInput.svelte';
   import { api } from '../lib/api.js';
-  let { transaction, account, categories = [] } = $props();
-  const dispatch = createEventDispatcher();
+  let { transaction, account, categories = [], onclose, onupdated } = $props();
   let isLoading = $state(false);
   let showAddToRuleModal = $state(false);
 
   function handleOverlayClick() {
     if (window.getSelection().toString() === '') {
-      dispatch('close');
+      onclose?.();
     }
   }
   let localCategories = $state([...categories]);
@@ -74,8 +74,8 @@
         transaction_type: formData.transaction_type
       });
       toast($t('Opération modifiée'));
-      dispatch('updated');
-      dispatch('close');
+      onupdated?.();
+      onclose?.();
     } catch (e) {
       console.error(e);
       formError = e.message || $t('Erreur lors de la modification');
@@ -84,7 +84,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
+<div class="modal-overlay" onclick={self(handleOverlayClick)} {@attach fromAction(escape, () => handleOverlayClick)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Modifier l\'opération')}</h2>
     {#if formError}<div class="error-banner">{formError}</div>{/if}
@@ -122,7 +122,7 @@
       </div>
     {/if}
     <div class="modal-footer">
-      <button class="btn btn-ghost" onclick={() => dispatch('close')}>{$t('Annuler')}</button>
+      <button class="btn btn-ghost" onclick={() => onclose?.()}>{$t('Annuler')}</button>
       <button class="btn btn-primary" onclick={handleSubmit} disabled={isLoading}>
         {isLoading ? $t('Sauvegarde…') : $t('Sauvegarder')}
       </button>
@@ -134,10 +134,9 @@
   isOpen={showAddToRuleModal}
   {account}
   {transaction}
-  on:close={() => (showAddToRuleModal = false)}
-  on:added={(e) => {
+  onclose={() => (showAddToRuleModal = false)}
+  onadded={(rule) => {
     showAddToRuleModal = false;
-    const rule = e.detail;
     toast($t('Règle « {category} » mise à jour').replace('{category}', rule.category));
   }}
 />

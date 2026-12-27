@@ -1,6 +1,6 @@
 <script lang="ts">
   import { toast } from '../lib/toast.ts';
-  import { createEventDispatcher, onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { nextMonthScheduleTotals } from '@bankapp/shared';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
@@ -14,9 +14,8 @@
     formatCountdown, insertedMonthLabel, nextMonthLabel, sortValue,
   } from './scheduler/schedule-utils.ts';
 
-  let { account, simulatedTransactions = $bindable([]) } = $props();
+  let { account, simulatedTransactions = $bindable([]), onswitchview, onupdated } = $props();
 
-  const dispatch = createEventDispatcher();
 
   let schedules = $state([]);
   let categories = $state([]);
@@ -152,7 +151,7 @@
     error = '';
     try {
       simulatedTransactions = await api.get(`/api/accounts/${account.id}/schedules/simulate-next-month`);
-      dispatch('switchView', 'transactions');
+      onswitchview?.('transactions');
     } catch (e: any) {
       console.error(e);
       error = e.message || $t('Erreur lors de la simulation');
@@ -178,8 +177,8 @@
       await load();
       await loadGenStatus();
       await new Promise(r => setTimeout(r, 100));
-      dispatch('updated');
-      dispatch('switchView', 'transactions');
+      onupdated?.();
+      onswitchview?.('transactions');
     } catch (e: any) {
       console.error(e);
       error = e.message || $t('Erreur lors de la génération');

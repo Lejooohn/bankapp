@@ -40,8 +40,7 @@
   {#each tiles as tile, i (tile.id)}
     <button
       bind:this={buttons[i]}
-      class="tile"
-      class:wide={tile.wide}
+      class={['tile', { wide: tile.wide }]}
       style="--level: {LEVEL_COLOR[tile.id]}"
       role="tab"
       id="tab-{tile.id}"
@@ -56,7 +55,7 @@
       <span class="line">{tile.keep}</span>
       {#if !tile.wide}
         <span class="pips" aria-hidden="true">
-          {#each pips(tile) as present}<i class:present></i>{/each}
+          {#each pips(tile) as present}<i class={{ present }}></i>{/each}
         </span>
       {/if}
       <span class="server">{onServer(tile.files)}</span>

@@ -28,13 +28,15 @@ def check(label, got, expected):
     print(f'ok   {label}')
 
 
-def call(path, body=None, token=None, origin=f'http://localhost:{PORT}'):
-    headers = {'Content-Type': 'application/json', 'Origin': origin}
+def call(path, body=None, token=None, origin=f'http://localhost:{PORT}', cookies=None):
+    headers = {'Content-Type': 'application/json', 'Origin': origin, 'X-Bankapp-Request': '1'}
     if token:
-        headers['Authorization'] = f'Bearer {token}'
+        headers['Cookie'] = f'bk_session={token}'
     data = None if body is None else json.dumps(body).encode()
     try:
         with urllib.request.urlopen(urllib.request.Request(BASE + path, data, headers), timeout=30) as reply:
+            if cookies is not None:
+                cookies.extend(reply.headers.get_all('Set-Cookie') or [])
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as error:
         return error.code, error.read()[:300].decode(errors='replace')
@@ -57,10 +59,11 @@ def main(folder):
         login = {'username': 'demo', 'password': password}
 
         check('foreign origin refused', call('/api/auth/login', login, origin='http://192.0.2.1')[0], 403)
-        status, session = call('/api/auth/login', login)
+        cookies = []
+        status, session = call('/api/auth/login', login, cookies=cookies)
         check('sign-in', status, 200)
         check('demo is administrator', session['user']['role'], 'admin')
-        token = session['token']
+        token = re.search(r'bk_session=([a-f0-9]+)', ''.join(cookies)).group(1)
         account = call('/api/accounts', token=token)[1][0]['id']
 
         expected = {'ofx': (2, 2, 3), 'csv': (2, 2, 0)}  # new, duplicate, pending

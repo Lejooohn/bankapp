@@ -1,19 +1,21 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { self, stopPropagation } from '../lib/events';
   import { t } from '../lib/i18n.ts';
-  import { createEventDispatcher, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { api } from '../lib/api.js';
 
   interface Props {
     account: any;
     transaction: any;
     isOpen?: boolean;
+    onadded?: (payload?: any) => void;
+    onclose?: (payload?: any) => void;
   }
 
-  let { account, transaction, isOpen = $bindable(false) }: Props = $props();
+  let { account, transaction, isOpen = $bindable(false), onadded, onclose }: Props = $props();
 
-  const dispatch = createEventDispatcher();
 
   let rules = $state([]);
   let categories = $state([]);
@@ -57,7 +59,7 @@
         tiers: addTiers ? transaction.tiers : null,
         details: addDetails ? (transaction.details || null) : null,
       });
-      dispatch('added', result);
+      onadded?.(result);
       close();
     } catch (e) {
       error = e.message || $t('Erreur lors de l\'ajout');
@@ -92,7 +94,7 @@
         details_pattern: addDetails ? (transaction.details || null) : null,
         category: category,
       });
-      dispatch('added', result);
+      onadded?.(result);
       close();
     } catch (e) {
       error = e.message || $t('Erreur lors de la création');
@@ -108,7 +110,7 @@
     newRuleCategory = '';
     error = '';
     mode = 'existing';
-    dispatch('close');
+    onclose?.();
   }
 
   function handleOverlayClick() {
@@ -122,7 +124,7 @@
 </script>
 
 {#if isOpen}
-  <div class="modal-overlay" onclick={self(handleOverlayClick)} use:escape={handleOverlayClick} role="presentation">
+  <div class="modal-overlay" onclick={self(handleOverlayClick)} {@attach fromAction(escape, () => handleOverlayClick)} role="presentation">
     <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
       <h2 class="modal-title">{$t('Ajouter à une règle')}</h2>
       {#if error}

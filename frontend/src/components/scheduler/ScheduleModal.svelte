@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../../lib/escape.ts';
   import { self } from '../../lib/events';
   import { t } from '../../lib/i18n.ts';
@@ -15,7 +16,7 @@
   } = $props();
 </script>
 
-<div class="modal-backdrop" onclick={self(onclose)} use:escape={onclose} role="presentation">
+<div class="modal-backdrop" onclick={self(onclose)} {@attach fromAction(escape, () => onclose)} role="presentation">
   <div class="modal-box {boxClass}" role="dialog" aria-modal="true">
     <div class="modal-header">
       <span class="modal-title">{title}</span>

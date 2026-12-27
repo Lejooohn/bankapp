@@ -142,7 +142,7 @@
     </div>
     <div class="field" style="margin-bottom:0;">
       <label for="s-dom">{$t('Jour')}</label>
-      <input id="s-dom" type="number" bind:value={dayOfMonth} min="1" max="31" class:invalid={!dayOfMonthValid} />
+      <input id="s-dom" type="number" bind:value={dayOfMonth} min="1" max="31" class={{ invalid: !dayOfMonthValid }} />
     </div>
 
     <!-- Catégorie (plein) -->

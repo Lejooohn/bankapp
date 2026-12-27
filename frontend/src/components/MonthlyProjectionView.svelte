@@ -176,7 +176,7 @@
     <div class="chart-header">
       <h3>{$t('Évolution du solde')}</h3>
       {#if lowest}
-        <span class="lowest" class:negative={lowest.balance < 0}>
+        <span class={['lowest', { negative: lowest.balance < 0 }]}>
           {$t('Solde le plus bas prévu')} : <strong>{formatAmount(lowest.balance)}</strong> · {formatMonthYear(lowest.month)}
         </span>
       {/if}
@@ -201,13 +201,13 @@
         </thead>
         <tbody>
           {#each months as m}
-            <tr class:current-row={m.kind === 'current'}>
+            <tr class={{ 'current-row': m.kind === 'current' }}>
               <td>
                 {formatMonthYear(m.month)}
                 {#if m.kind === 'current'}
                   <span class="current-tag">{$t('Mois en cours')}</span>
                 {:else}
-                  <span class="type-tag" class:real={m.kind === 'past'}>{m.kind === 'past' ? $t('Réel') : $t('Projeté')}</span>
+                  <span class={['type-tag', { real: m.kind === 'past' }]}>{m.kind === 'past' ? $t('Réel') : $t('Projeté')}</span>
                 {/if}
               </td>
               <td class="amount-col credit-text">
@@ -218,10 +218,10 @@
                 {signed(m.expense, '−')}
                 {#if m.estimatedExpense > 0}<span class="estimated">{$t('dont estimé')} {formatAmount(m.estimatedExpense)}</span>{/if}
               </td>
-              <td class="amount-col" class:credit-text={net(m) > 0} class:debit-text={net(m) < 0}>
+              <td class={['amount-col', { 'credit-text': net(m) > 0, 'debit-text': net(m) < 0 }]}>
                 {net(m) === 0 ? '—' : (net(m) > 0 ? '+' : '−') + formatAmount(Math.abs(net(m)))}
               </td>
-              <td class="amount-col balance-cell" class:credit-text={m.balance >= 0} class:debit-text={m.balance < 0}>
+              <td class={['amount-col balance-cell', { 'credit-text': m.balance >= 0, 'debit-text': m.balance < 0 }]}>
                 {formatAmount(m.balance)}
               </td>
             </tr>

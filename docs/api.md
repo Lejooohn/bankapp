@@ -6,7 +6,7 @@
 
 Monitor PostgreSQL Write-Ahead Log (WAL) gap — critical for data persistence health.
 
-**Authentication:** Bearer token (admin only)
+**Authentication:** session (admin only)
 
 **Response:**
 ```json
@@ -151,7 +151,7 @@ Opt-in per user. Without an enabled factor the login is unchanged: the password 
 
 ### POST /api/auth/login
 
-Returns a session `{ user, theme, themeSchedule, token }`, **or**, when the factor is enabled and
+Returns `{ user, theme, themeSchedule }` and sets the session cookie `bk_session`, **or**, when the factor is enabled and
 the request has no valid device cookie, `{ mfa_required: true, mfa_token }` with no session.
 `mfa_token` is valid for 5 minutes.
 
@@ -176,6 +176,15 @@ cookie `bk_device` (path `/api/auth`, 20 days) that skips the second step on tha
 `POST /api/admin/users/:id/mfa/reset` removes a user's factor, recovery codes and trusted devices.
 
 Changing a password (self-service or admin reset) also removes the user's trusted devices.
+
+### Sessions and requests
+
+The session is the `bk_session` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api`, 8 hours).
+`Authorization: Bearer <token>` is accepted too. A `POST`, `PUT`, `PATCH` or `DELETE` authenticated by the cookie
+needs the header `X-Bankapp-Request: 1`, otherwise `403`.
+
+Per user and per 5 minutes: 30 exports, 60 imports, 10 restores, 20 snapshots, 30 backup downloads, 10 full
+backups. At most 10 event streams at once.
 
 ### Rate limits (authentication)
 

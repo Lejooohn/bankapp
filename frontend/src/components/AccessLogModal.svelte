@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.ts';
@@ -39,7 +40,7 @@
   onMount(load);
 </script>
 
-<div class="overlay" onclick={onclose} use:escape={onclose} role="presentation">
+<div class="overlay" onclick={onclose} {@attach fromAction(escape, () => onclose)} role="presentation">
   <div class="card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="dialog" aria-modal="true" tabindex="-1">
     <header>
       <h2>{$t("Journal d'accès")}</h2>

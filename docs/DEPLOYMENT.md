@@ -34,7 +34,10 @@ docker compose up -d --build                 # first start and after each update
 docker compose ps                            # all services should become healthy
 ```
 
-To update: `git pull`, then run the same command again. Migrations run on start and are additive.
+To update: back up (`bash scripts/backup.sh`), `git pull`, then run the same command again. Migrations run on start
+and are additive. Read the "Before upgrading" notes in the [changelog](../CHANGELOG.md) first: 1.6.0 requires HTTPS
+(or `localhost`) and cannot be rolled back without the backup. Secrets, their rotation and the optional database
+role without superuser rights are described in [SECURITY.md](SECURITY.md).
 
 ## Scanner bans
 
@@ -50,7 +53,8 @@ docker compose exec frontend wget -qO- http://127.0.0.1:8081/bans               
 docker compose exec frontend wget -qO- 'http://127.0.0.1:8081/bans?action=unban&ip=<ip>'         # unban
 ```
 
-To roll back the code, check out the previous commit and run `docker compose up -d --build` again.
+To roll back the code, check out the previous commit and run `docker compose up -d --build` again. Going back from
+1.6.0 also means restoring the backup made before the upgrade.
 
 ## Backups
 

@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
+  import { scale } from 'svelte/transition';
+  import { reducedMotion } from '../lib/motion.ts';
+  import HoldButton from './HoldButton.svelte';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { stopPropagation } from '../lib/events';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import NewAccountModal from './NewAccountModal.svelte';
   import EditAccountModal from './EditAccountModal.svelte';
   import ImportCSVModal from './ImportCSVModal.svelte';
@@ -21,16 +25,23 @@
     selectedAccount?: any;
     currentView?: string;
     onLock?: any;
+    onselect?: (payload?: any) => void;
+    onviewchange?: (payload?: any) => void;
+    onupdated?: (payload?: any) => void;
+    oncreated?: (payload?: any) => void;
   }
 
   let {
     accounts = [],
     selectedAccount = $bindable(null),
     currentView = 'transactions',
-    onLock = null
+    onLock = null,
+    onselect,
+    onviewchange,
+    onupdated,
+    oncreated
   }: Props = $props();
 
-  const dispatch = createEventDispatcher();
   let showNewModal = $state(false);
   let showEditModal = $state(false);
   let showImportModal = $state(false);
@@ -39,6 +50,7 @@
   let deleteAccountStep = $state(1);
   let deleteAccountInput = $state('');
   let menuOpenFor = $state(null);
+  let menuUp = $state(false); // the list scrolls: open upwards when the menu would be cut off below
   let selectedAccountForMenu = $state(null);
   let isDeleting = $state(false);
   let error = $state('');
@@ -77,15 +89,19 @@
 
   function select(account) {
     selectedAccount = account;
-    dispatch('select', account);
+    onselect?.(account);
   }
 
   function changeView(view) {
-    dispatch('viewChange', view);
+    onviewchange?.(view);
   }
 
   function openMenu(account, e) {
     e.stopPropagation();
+    const button = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const list = (e.currentTarget as HTMLElement).closest('.account-nav').getBoundingClientRect();
+    const height = 260; // the full menu
+    menuUp = list.bottom - button.bottom < height && button.top - list.top > list.bottom - button.bottom;
     menuOpenFor = menuOpenFor === account.id ? null : account.id;
     selectedAccountForMenu = account;
   }
@@ -144,7 +160,7 @@
       await api.delete(`/api/accounts/${accountToDelete.id}`);
       toast($t('Compte supprimé'));
       cancelDeleteAccount();
-      dispatch('updated');
+      onupdated?.();
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur lors de la suppression du compte');
@@ -158,7 +174,7 @@
     error = '';
     try {
       await api.patch(`/api/accounts/${account.id}/reorder`, { direction });
-      dispatch('updated');
+      onupdated?.();
     } catch (e) {
       console.error(e);
       error = e.message || $t("Erreur lors du déplacement du compte");
@@ -170,7 +186,7 @@
     error = '';
     try {
       await api.patch(`/api/accounts/${account.id}/set-default`, {});
-      dispatch('updated');
+      onupdated?.();
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur lors de la définition du compte par défaut');
@@ -207,7 +223,7 @@
 
 <nav class="account-nav">
   {#each accounts as account (account.id)}
-    <div class="account-group" class:active={selectedAccount?.id === account.id} style={accountColor(account)}>
+    <div class={['account-group', { active: selectedAccount?.id === account.id }]} style={accountColor(account)}>
     <div class="account-row {selectedAccount?.id === account.id ? 'active' : ''}">
       <button
         class="account-btn"
@@ -233,7 +249,7 @@
       </button>
 
       {#if menuOpenFor === account.id}
-        <div class="account-dropdown" data-account-menu onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
+        <div class={['account-dropdown', { up: menuUp }]} transition:scale={{ start: 0.4, duration: reducedMotion() ? 0 : 180 }} data-account-menu onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
           <button class="dropdown-item" onclick={() => setDefault(account)}>
             <Icon name="star" filled={account.is_default} />
             {account.is_default ? $t('Compte par défaut') : $t('Définir comme défaut')}
@@ -300,7 +316,7 @@
 </nav>
 
 <div class="sidebar-new">
-  <BackupStatusWidget account={selectedAccount} on:restored={() => dispatch('updated')} />
+  <BackupStatusWidget account={selectedAccount} onrestored={() => onupdated?.()} />
   <ProfileSwitcher {onLock} />
   <ThemeToggle />
   <LanguageToggle />
@@ -308,27 +324,27 @@
 
 {#if showNewModal}
   <NewAccountModal
-    on:created={() => {
+    oncreated={() => {
       showNewModal = false;
-      dispatch('created');
+      oncreated?.();
     }}
-    on:close={() => (showNewModal = false)}
+    onclose={() => (showNewModal = false)}
   />
 {/if}
 
 {#if showEditModal && selectedAccountForMenu}
   <EditAccountModal
     account={selectedAccountForMenu}
-    on:updated={() => { showEditModal = false; dispatch('updated'); }}
-    on:close={() => (showEditModal = false)}
+    onupdated={() => { showEditModal = false; onupdated?.(); }}
+    onclose={() => (showEditModal = false)}
   />
 {/if}
 
 {#if showImportModal && selectedAccountForMenu}
   <ImportCSVModal
     account={selectedAccountForMenu}
-    on:close={() => (showImportModal = false)}
-    on:created={() => dispatch('updated', { accountId: selectedAccountForMenu.id })}
+    onclose={() => (showImportModal = false)}
+    oncreated={() => onupdated?.({ accountId: selectedAccountForMenu.id })}
   />
 {/if}
 
@@ -340,11 +356,11 @@
       confirmText={$t('Supprimer')}
       confirmClass="btn-danger-ghost"
       isLoading={isDeleting}
-      on:confirm={confirmDeleteStep1}
-      on:cancel={cancelDeleteAccount}
+      onconfirm={confirmDeleteStep1}
+      oncancel={cancelDeleteAccount}
     />
   {:else}
-    <div class="modal-overlay" use:escape={() => { if (!isDeleting) cancelDeleteAccount(); }}>
+    <div class="modal-overlay" {@attach fromAction(escape, () => () => { if (!isDeleting) cancelDeleteAccount(); })}>
       <div class="modal-box" style="width:380px;">
         <h2 class="modal-title">{$t('Dernière confirmation')}</h2>
         <p style="font-size:13.5px; color:var(--text-2); line-height:1.5; margin-bottom:16px;">
@@ -355,19 +371,14 @@
           placeholder={accountToDelete.name}
           bind:value={deleteAccountInput}
           style="width:100%; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text-1); font-size:14px;"
-          onkeydown={e => e.key === 'Enter' && confirmDelete()}
         />
         <div class="modal-footer" style="margin-top:16px;">
           <button class="btn btn-ghost" onclick={cancelDeleteAccount}>
             {$t('Annuler')}
           </button>
-          <button
-            class="btn btn-danger"
-            onclick={confirmDelete}
-            disabled={isDeleting || deleteAccountInput.trim().toLowerCase() !== accountToDelete.name.trim().toLowerCase()}
-          >
+          <HoldButton class="btn-danger" onconfirm={confirmDelete} disabled={isDeleting || deleteAccountInput.trim().toLowerCase() !== accountToDelete.name.trim().toLowerCase()}>
             {isDeleting ? $t('Suppression…') : $t('Supprimer définitivement')}
-          </button>
+          </HoldButton>
         </div>
       </div>
     </div>
@@ -582,10 +593,14 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     box-shadow: 0 8px 24px var(--shadow-dropdown);
-    animation: menu-in 160ms var(--ease);
+    /* Grows from the centre of the three dots */
+    transform-origin: calc(100% - 18px) -14px;
   }
-  @keyframes menu-in {
-    from { opacity: 0; transform: translateY(-4px); }
+  .account-dropdown.up {
+    top: auto;
+    bottom: 100%;
+    margin: 0 0 4px;
+    transform-origin: calc(100% - 18px) calc(100% + 14px);
   }
 
   .dropdown-item {
@@ -615,6 +630,4 @@
     margin: 4px 0;
   }
 
-  .btn-danger { background: #DC2626; color: white; }
-  .btn-danger:hover { background: #B91C1C; }
 </style>

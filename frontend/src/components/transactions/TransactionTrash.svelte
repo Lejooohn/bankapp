@@ -172,8 +172,8 @@
     message={`${$t('Êtes-vous sûr de vouloir supprimer définitivement')} ${trashItems.length} ${$t('opération(s) de la corbeille')} ? ${$t('Cette action ne peut pas être annulée.')}`}
     confirmText={$t('Vider la corbeille')} confirmClass="btn-danger-ghost"
     isLoading={isDeleting}
-    on:confirm={confirmEmptyTrash}
-    on:cancel={() => { showEmptyTrashConfirm = false; }}
+    onconfirm={confirmEmptyTrash}
+    oncancel={() => { showEmptyTrashConfirm = false; }}
   />
 {/if}
 

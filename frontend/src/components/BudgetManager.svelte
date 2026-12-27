@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   
   import { onMount, untrack } from 'svelte';
-  import { api, getToken } from '../lib/api.js';
+  import { api } from '../lib/api.js';
   import { lang, t } from '../lib/i18n.ts';
   import { catStyle } from '../utils/categoryColor.svelte.js';
   import CategorySelect from './CategorySelect.svelte';
@@ -383,7 +384,7 @@
 
 <!-- Create/Edit Modal -->
 {#if showCreateModal || showEditModal}
-  <div class="modal-overlay" use:escape={cancelModal}>
+  <div class="modal-overlay" {@attach fromAction(escape, () => cancelModal)}>
     <div class="modal-box">
       <div class="modal-header">
         <h2 class="modal-title">
@@ -472,8 +473,8 @@
     confirmText={$t('Supprimer')}
     confirmClass="btn-danger-ghost"
     isLoading={isDeleting}
-    on:confirm={confirmDeleteBudget}
-    on:cancel={cancelDeleteBudget}
+    onconfirm={confirmDeleteBudget}
+    oncancel={cancelDeleteBudget}
   />
 {/if}
 

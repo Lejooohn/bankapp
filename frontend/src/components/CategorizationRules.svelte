@@ -1,6 +1,6 @@
 <script lang="ts">
   
-  import { createEventDispatcher, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import ApplyRulesModal from './ApplyRulesModal.svelte';
@@ -10,9 +10,8 @@
   import RuleModal from './RuleModal.svelte';
   import { catDotStyle } from '../utils/categoryColor.svelte.js';
 
-  let { account } = $props();
+  let { account, onupdated = undefined } = $props();
 
-  const dispatch = createEventDispatcher();
   let rules = $state([]);
   // Categories of the account, as the Categories page lists them. null until loaded: nothing is flagged before.
   let knownCategories = $state<string[] | null>(null);
@@ -190,7 +189,7 @@
 {:else}
   <div class="rules-columns">
     {#each groups as [category, list] (category)}
-      <section class="rule-group" class:missing={isMissing(category)} style={catDotStyle(category)}>
+      <section class={['rule-group', { missing: isMissing(category) }]} style={catDotStyle(category)}>
         <header class="group-head">
           <span class="group-mark"><Icon name="tag" size={18} /></span>
           <h2 class="group-name" title={category}>{category}</h2>
@@ -204,9 +203,9 @@
         {/if}
         <ul class="rule-list">
           {#each list as rule (rule.id)}
-            {@const tiers = patterns(rule.tiers_pattern)}
-            {@const details = patterns(rule.details_pattern)}
-            <li class="rule" class:off={!rule.active}>
+            {const tiers = $derived(patterns(rule.tiers_pattern))}
+            {const details = $derived(patterns(rule.details_pattern))}
+            <li class={['rule', { off: !rule.active }]}>
               <dl class="conditions">
                 {#if tiers.length > 0}
                   <dt title={$t('Fournisseur/Bénéficiaire')}>{$t('Tiers')}</dt>
@@ -254,8 +253,8 @@
     confirmText={$t('Supprimer')}
     confirmClass="btn-danger-ghost"
     isLoading={busy}
-    on:confirm={deleteRule}
-    on:cancel={() => (toDelete = null)}
+    onconfirm={deleteRule}
+    oncancel={() => (toDelete = null)}
   />
 {/if}
 
@@ -264,9 +263,9 @@
     {account}
     editingRule={editingRule}
     categories={knownCategories ?? []}
-    on:created={() => { closeForm(); loadRules(); }}
-    on:updated={() => { closeForm(); loadRules(); }}
-    on:close={closeForm}
+    oncreated={() => { closeForm(); loadRules(); }}
+    onupdated={() => { closeForm(); loadRules(); }}
+    onclose={closeForm}
   />
 {/if}
 
@@ -275,8 +274,8 @@
     {account}
     {preview}
     {knownCategories}
-    on:applied={() => { showApplyModal = false; dispatch('updated'); loadRules(); }}
-    on:cancel={() => (showApplyModal = false)}
+    onapplied={() => { showApplyModal = false; onupdated?.(); loadRules(); }}
+    oncancel={() => (showApplyModal = false)}
   />
 {/if}
 
@@ -286,8 +285,8 @@
     rule={selectedRule}
     missing={isMissing(selectedRule.category)}
     preview={singleRulePreview}
-    on:applied={() => { closeSingleRuleModal(); dispatch('updated'); loadRules(); }}
-    on:cancel={closeSingleRuleModal}
+    onapplied={() => { closeSingleRuleModal(); onupdated?.(); loadRules(); }}
+    oncancel={closeSingleRuleModal}
   />
 {/if}
 

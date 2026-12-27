@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { self } from '../lib/events';
   import { lang, t } from '../lib/i18n.ts';
@@ -8,9 +9,8 @@
   import TransactionMatchRow from './TransactionMatchRow.svelte';
   import CategoryChip from './CategoryChip.svelte';
 
-  let { account } = $props();
+  let { account, oncreated, onclose } = $props();
 
-  const dispatch = createEventDispatcher();
 
   type Status = 'new' | 'duplicate' | 'pending' | 'possible' | 'trashed';
   interface Row {
@@ -166,7 +166,7 @@
       });
       result = `${data.imported} ${$t('opérations importées')}, ${data.matched} ${$t('rapprochées')}, ${data.ignored} ${$t('ignorées')}`;
       importId = data.import_id;
-      dispatch('created');
+      oncreated?.();
     } catch (err: any) {
       error = err.message || $t('Erreur lors de l\'import');
     } finally {
@@ -181,7 +181,7 @@
       const data = await api.post(`/api/accounts/${account.id}/imports/${id}/undo`, {});
       result = `${$t('Import annulé')} : ${data.removed} ${$t('opérations dans la corbeille')}, ${data.unmatched} ${$t('remises en attente')}`;
       importId = null;
-      dispatch('created');
+      oncreated?.();
     } catch (err: any) {
       error = err.message;
     } finally {
@@ -195,13 +195,13 @@
   }
 
   function close() {
-    if (!busy) dispatch('close');
+    if (!busy) onclose?.();
   }
 </script>
 
 
-<div class="modal-overlay" onclick={self(() => { if ((!preview && !columns) || result) close(); })} use:escape={close} role="presentation">
-  <div class="modal-box import-box" class:has-preview={(preview || columns) && !result} role="dialog" aria-modal="true" aria-labelledby="import-title" tabindex="-1">
+<div class="modal-overlay" onclick={self(() => { if ((!preview && !columns) || result) close(); })} {@attach fromAction(escape, () => close)} role="presentation">
+  <div class={['modal-box import-box', { 'has-preview': (preview || columns) && !result }]} role="dialog" aria-modal="true" aria-labelledby="import-title" tabindex="-1">
     <h2 class="modal-title" id="import-title">{$t('Importer un relevé')}</h2>
 
     {#if error}
@@ -212,7 +212,7 @@
       <p class="done" role="status">{result}</p>
       <div class="modal-footer">
         {#if importId}
-          {@const id = importId}
+          {const id = $derived(importId)}
           <button class="btn btn-danger-ghost" onclick={() => undo(id)} disabled={busy}>{$t('Annuler cet import')}</button>
         {/if}
         <button class="btn btn-primary" onclick={close}>{$t('Fermer')}</button>
@@ -266,7 +266,7 @@
       {/if}
 
       {#if columns && mapping}
-        {@const header = columns.header}
+        {const header = $derived(columns.header)}
         <div class="sections">
           <p class="note">{$t('Vérifiez à quoi correspond chaque colonne. Ce choix est gardé pour les prochains fichiers de ce compte.')}</p>
           <div class="sample">
@@ -323,7 +323,7 @@
           <div class="error-banner" role="alert">{$t('Ce fichier ne vient pas du même compte bancaire que le dernier import. Vérifiez que vous êtes dans le bon compte.')}</div>
         {/if}
         {#if preview.columns}
-          {@const c = preview.columns}
+          {const c = $derived(preview.columns)}
           <button class="btn btn-ghost columns-btn" onclick={() => editColumns(c)} disabled={busy}>{$t('Modifier les colonnes')}</button>
         {/if}
         {#if preview.skipped > 0}
@@ -335,8 +335,8 @@
 
         <div class="sections">
           {#each SECTIONS as section (section.status)}
-            {@const rows = preview.rows.filter(r => r.status === section.status)}
-            {@const checked = rows.filter(r => selected.has(r.line)).length}
+            {const rows = $derived(preview.rows.filter(r => r.status === section.status))}
+            {const checked = $derived(rows.filter(r => selected.has(r.line)).length)}
             {#if rows.length > 0}
               <details open={section.status !== 'duplicate'}>
                 <summary>{$t(section.title)} <span class="count">{rows.length}</span></summary>
@@ -362,7 +362,7 @@
                       {:else if section.status !== 'duplicate' && r.category}
                         <div class="category"><CategoryChip name={r.category} size={14} /></div>
                       {/if}
-                      <div class="amount" class:debit={r.amount < 0}>{euros.format(r.amount)}</div>
+                      <div class={['amount', { debit: r.amount < 0 }]}>{euros.format(r.amount)}</div>
                     </TransactionMatchRow>
                   {/each}
                 </div>

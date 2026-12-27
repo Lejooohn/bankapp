@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { onMount, tick } from 'svelte';
   import { lang, t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
@@ -26,9 +27,9 @@
 
   onMount(loadAccounts);
 
-  async function handleAccountListUpdated(e) {
+  async function handleAccountListUpdated(detail) {
     await loadAccounts();
-    const accountId = e.detail?.accountId;
+    const accountId = detail?.accountId;
     if (accountId && selectedAccount?.id === accountId && currentView === 'transactions' && accountDetailRef) {
       accountDetailRef.silentRefresh();
     }
@@ -59,21 +60,21 @@
     loading = false;
   }
 
-  function handleAccountSelect(e) {
+  function handleAccountSelect(account) {
     menuOpen = false;
-    selectedAccount = e.detail;
+    selectedAccount = account;
     currentView = 'transactions';
     localStorage.setItem('selectedAccountId', selectedAccount.id);
     localStorage.setItem('currentView', 'transactions');
   }
 
-  function handleViewChange(e) {
+  function handleViewChange(view) {
     menuOpen = false;
-    if (e.detail === 'transactions' && currentView === 'transactions') {
+    if (view === 'transactions' && currentView === 'transactions') {
       accountDetailRef?.closeTrash();
       return;
     }
-    currentView = e.detail;
+    currentView = view;
     if (selectedAccount) {
       localStorage.setItem('currentView', currentView);
     }
@@ -88,16 +89,16 @@
     </button>
   </div>
 
-  <aside class="sidebar" class:menu-open={menuOpen}>
+  <aside class={['sidebar', { 'menu-open': menuOpen }]}>
     <AccountList
       {accounts}
       {selectedAccount}
       {currentView}
       {onLock}
-      on:select={handleAccountSelect}
-      on:viewChange={handleViewChange}
-      on:created={loadAccounts}
-      on:updated={handleAccountListUpdated}
+      onselect={handleAccountSelect}
+      onviewchange={handleViewChange}
+      oncreated={loadAccounts}
+      onupdated={handleAccountListUpdated}
     />
   </aside>
 
@@ -108,7 +109,7 @@
         <button class="error-banner-close" onclick={() => (error = '')} aria-label={$t('Fermer')}>×</button>
       </div>
     {/if}
-    <div class="view" use:enter={`${currentView}:${selectedAccount?.id}`}>
+    <div class="view" {@attach fromAction(enter, () => `${currentView}:${selectedAccount?.id}`)}>
       {#if loading}
         <div class="state-loading">{$t('Chargement…')}</div>
       {:else if selectedAccount}
@@ -121,7 +122,7 @@
         {:else if currentView === 'rules'}
           <RulesView account={selectedAccount} />
         {:else if currentView === 'scheduler'}
-          <SchedulerView account={selectedAccount} bind:simulatedTransactions on:switchView={(e) => (currentView = e.detail)} on:updated={loadAccounts} />
+          <SchedulerView account={selectedAccount} bind:simulatedTransactions onswitchview={(view) => (currentView = view)} onupdated={loadAccounts} />
         {:else if currentView === 'statistics'}
           <StatisticsView account={selectedAccount} />
         {:else if currentView === 'projection'}

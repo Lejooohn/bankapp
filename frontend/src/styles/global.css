@@ -208,27 +208,43 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--cobalt); }
 .side-row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-row-meta { font-size: 12px; color: var(--text-3); white-space: nowrap; }
 
+/* Squash toggle: each edge of the thumb travels on its own, the leading one first, so the thumb
+   stretches on the way and gathers itself on arrival. Holding the switch down squashes it. */
 .switch-track {
   position: relative;
   flex-shrink: 0;
-  width: 28px;
-  height: 16px;
+  width: 34px;
+  height: 18px;
   background: color-mix(in srgb, var(--text-1) 22%, transparent);
-  border-radius: 8px;
-  transition: background-color 150ms var(--ease);
+  border-radius: 9px;
+  transition: background-color 250ms var(--ease);
 }
 .switch-track.active { background: var(--cobalt); }
 .switch-thumb {
   position: absolute;
   top: 2px;
+  bottom: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  right: 18px;
   background: #fff;
-  border-radius: 50%;
-  transition: transform 150ms var(--ease);
+  border-radius: 999px;
+  transition:
+    left 180ms cubic-bezier(.3, 1.6, .5, 1),
+    right 180ms cubic-bezier(.3, 1.6, .5, 1) 90ms,
+    top 120ms var(--ease), bottom 120ms var(--ease);
 }
-.switch-track.active .switch-thumb { transform: translateX(12px); background: var(--on-accent); }
+.switch-track.active .switch-thumb {
+  left: 18px;
+  right: 2px;
+  background: var(--on-accent);
+  transition:
+    left 180ms cubic-bezier(.3, 1.6, .5, 1) 90ms,
+    right 180ms cubic-bezier(.3, 1.6, .5, 1),
+    top 120ms var(--ease), bottom 120ms var(--ease);
+}
+button:active:not([aria-disabled='true']) .switch-thumb { top: 3px; bottom: 3px; right: 14px; }
+button:active:not([aria-disabled='true']) .switch-track.active .switch-thumb { left: 14px; right: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch-thumb { transition-delay: 0s !important; } }
 
 /* Chart tooltips on the surfaces of the theme (ApexCharts draws its own white or black box) */
 .apexcharts-tooltip.apexcharts-theme-light,
@@ -309,6 +325,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--cobalt); }
 .btn-ghost.active { background: var(--cobalt-light); color: var(--cobalt); border-color: var(--cobalt-border); }
 
 .btn-square { width: 36px; padding: 0; position: relative; }
+
+.btn-danger { background: #DC2626; color: #fff; }
+.btn-danger:hover { background: #B91C1C; }
 
 .btn-danger-ghost { background: transparent; color: var(--debit); border-color: var(--danger-border); }
 .btn-danger-ghost:hover { background: var(--danger-bg); }

@@ -128,9 +128,9 @@ router.patch('/api/accounts/:id/categories/:name', async (req, res) => {
       // The new row inherits the colour of the old one, unless the same request sets another.
       await client.query(
         `INSERT INTO categories (account_id, user_id, name, color, icon)
-         SELECT $1, $2, $3, color, icon FROM categories WHERE account_id = $1 AND user_id = $4 AND name = $5
+         SELECT $1::uuid, $2::uuid, $3::varchar, color, icon FROM categories WHERE account_id = $1 AND user_id = $4 AND name = $5
          UNION ALL
-         SELECT $1, $2, $3, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM categories WHERE account_id = $1 AND user_id = $4 AND name = $5)
+         SELECT $1::uuid, $2::uuid, $3::varchar, NULL, NULL WHERE NOT EXISTS (SELECT 1 FROM categories WHERE account_id = $1 AND user_id = $4 AND name = $5)
          ON CONFLICT DO NOTHING`,
         [req.params.id, req.user.id, newName, req.user.id, oldName]
       );

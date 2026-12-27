@@ -76,12 +76,45 @@ export function requireAdmin(req: express.Request, res: express.Response): boole
 
 // Return err.message in dev, opaque message in production
 export function errMsg(err: any): string {
-  return process.env.NODE_ENV === 'production' ? 'Erreur interne' : err.message;
+  return ['development', 'test'].includes(process.env.NODE_ENV ?? '') ? err.message : 'Erreur interne';
 }
 
 // Normalize string for accent-insensitive search
 export function normalizeString(s: string): string {
   return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+// What an amount typed as it is displayed (−1 420,01 € or €1,420.01) looks like as stored (-1420.01).
+// Null when the query is not an amount.
+export function amountNeedle(query: string): string | null {
+  let s = query.replace(/[\s€+]/g, '').replace(/−/g, '-');
+  // The last separator is the decimal one; the other one groups the thousands
+  s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  return /^-?(?=.*\d)\d*\.?\d*$/.test(s) ? s : null;
+}
+
+// SQL condition of the transaction text search: tiers, details or amount, accent and case insensitive.
+// Adds its values to `params`. Shared by the list and the export, so both match the same rows.
+export function textSearchCondition(params: unknown[], query: string): string {
+  const text = params.push(normalizeString(query));
+  const conditions = [
+    `immutable_unaccent(LOWER(tiers)) LIKE '%' || $${text} || '%'`,
+    `immutable_unaccent(LOWER(COALESCE(details,''))) LIKE '%' || $${text} || '%'`,
+  ];
+  const amount = amountNeedle(query);
+  if (amount !== null) conditions.push(`amount::text LIKE '%' || $${params.push(amount)} || '%'`);
+  return `(${conditions.join(' OR ')})`;
+}
+
+// Caps how often one signed-in user can start a costly operation (export, import, backup).
+export function limitPerUser(name: string, max: number, windowMs = 5 * 60 * 1000) {
+  // Generic over the request so that placing it before a handler keeps the types of the route parameters.
+  return <R extends { user?: { id: string } }>(req: R, res: express.Response, next: express.NextFunction) => {
+    if (req.user && !checkRateLimit(`${name}:${req.user.id}`, max, windowMs)) {
+      return res.status(429).json({ error: 'Trop de demandes. Réessayez dans quelques minutes.' });
+    }
+    next();
+  };
 }
 
 // Check if user owns an account

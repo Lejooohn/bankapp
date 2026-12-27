@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import Icon from './Icon.svelte';
+  import ConfirmModal from './ConfirmModal.svelte';
   import AboutModal from './AboutModal.svelte';
   import AccessLogModal from './AccessLogModal.svelte';
   import IpBansModal from './IpBansModal.svelte';
@@ -153,12 +155,11 @@
     }
   }
 
-  async function removeUser(user: any) {
-    const msg = $lang === 'fr'
-      ? `$t('Supprimer le compte "{name}" et toutes ses données (comptes, transactions, budgets) ?').replace('{name}', user.username)`
-      : `Delete account "${user.username}" and all its data (accounts, transactions, budgets)?`;
-    if (!confirm(msg)) return;
+  let userToDelete: any = $state(null);
 
+  async function removeUser() {
+    const user = userToDelete;
+    userToDelete = null;
     usersError = '';
     try {
       await api.deleteUser(user.id);
@@ -210,7 +211,7 @@
 </div>
 
 {#if showManageModal}
-  <div class="modal-overlay" onclick={() => (showManageModal = false)} use:escape={() => showManageModal = false} role="presentation">
+  <div class="modal-overlay" onclick={() => (showManageModal = false)} {@attach fromAction(escape, () => () => showManageModal = false)} role="presentation">
     <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
       <div class="modal-header">
         <h2>{$t('Profil')}</h2>
@@ -314,7 +315,7 @@
   {/if}
 
   {#if showCreateModal}
-    <div class="modal-overlay" onclick={() => (showCreateModal = false)} use:escape={() => showCreateModal = false} role="presentation">
+    <div class="modal-overlay" onclick={() => (showCreateModal = false)} {@attach fromAction(escape, () => () => showCreateModal = false)} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Créer un utilisateur')}</h2>
@@ -390,7 +391,7 @@
   {/if}
 
   {#if showPasswordModal}
-    <div class="modal-overlay" onclick={() => (showPasswordModal = false)} use:escape={() => showPasswordModal = false} role="presentation">
+    <div class="modal-overlay" onclick={() => (showPasswordModal = false)} {@attach fromAction(escape, () => () => showPasswordModal = false)} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Changer le mot de passe')}</h2>
@@ -462,7 +463,7 @@
   {/if}
 
   {#if showUsersModal}
-    <div class="modal-overlay" onclick={() => (showUsersModal = false)} use:escape={() => showUsersModal = false} role="presentation">
+    <div class="modal-overlay" onclick={() => (showUsersModal = false)} {@attach fromAction(escape, () => () => showUsersModal = false)} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Gérer les utilisateurs')}</h2>
@@ -509,7 +510,7 @@
                           <path d="M6.8 9.2L13 3M11 5l1.5 1.5M13 3l1.5 1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
                       </button>
-                      <button class="btn-icon-small danger" title={$t('Supprimer')} onclick={() => removeUser(user)}>
+                      <button class="btn-icon-small danger" title={$t('Supprimer')} onclick={() => (userToDelete = user)}>
                         <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
                           <path d="M3 4h10M6.5 4V2.5h3V4M4.5 4l.5 9a1 1 0 001 1h4a1 1 0 001-1l.5-9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
@@ -531,8 +532,19 @@
     </div>
   {/if}
 
+  {#if userToDelete}
+    <!-- Above the user list, itself a dialog -->
+    <ConfirmModal
+      title={$t('Supprimer')}
+      message={$t('Supprimer le compte "{name}" et toutes ses données (comptes, transactions, budgets) ?').replace('{name}', userToDelete.username)}
+      zIndex={210}
+      onconfirm={removeUser}
+      oncancel={() => (userToDelete = null)}
+    />
+  {/if}
+
   {#if showRenameModal}
-    <div class="modal-overlay" onclick={() => (showRenameModal = false)} use:escape={() => showRenameModal = false} role="presentation">
+    <div class="modal-overlay" onclick={() => (showRenameModal = false)} {@attach fromAction(escape, () => () => showRenameModal = false)} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Renommer l\'utilisateur')}</h2>
@@ -571,7 +583,7 @@
   {/if}
 
   {#if showResetPasswordModal}
-    <div class="modal-overlay" onclick={() => (showResetPasswordModal = false)} use:escape={() => showResetPasswordModal = false} role="presentation">
+    <div class="modal-overlay" onclick={() => (showResetPasswordModal = false)} {@attach fromAction(escape, () => () => showResetPasswordModal = false)} role="presentation">
       <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
         <div class="modal-header">
           <h2>{$t('Réinitialiser le mot de passe')}</h2>

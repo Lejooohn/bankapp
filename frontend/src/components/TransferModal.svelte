@@ -1,15 +1,15 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher, onMount, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import DateInput from './DateInput.svelte';
 
-  let { account, otherAccounts = [], categories = $bindable([]) } = $props();
+  let { account, otherAccounts = [], categories = $bindable([]), ontransferred, onclose } = $props();
 
-  const dispatch = createEventDispatcher();
   let isLoading = $state(false);
   let formError = $state('');
 
@@ -84,7 +84,7 @@
       });
 
       toast($t('Virement enregistré'));
-      dispatch('transferred');
+      ontransferred?.();
     } catch (e) {
       formError = e.message;
     } finally {
@@ -94,7 +94,7 @@
 
   function close() {
     if (window.getSelection().toString() === '') {
-      dispatch('close');
+      onclose?.();
     }
   }
   // A transfer touching a savings account always uses a fixed "Épargne"-like category —
@@ -117,7 +117,7 @@
   });
 </script>
 
-<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
+<div class="modal-overlay" onclick={self(close)} {@attach fromAction(escape, () => close)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Transfert entre comptes')}</h2>
 

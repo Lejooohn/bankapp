@@ -1,6 +1,7 @@
 <script lang="ts">
+  import HoldButton from './HoldButton.svelte';
   import { toast } from '../lib/toast.ts';
-  import { createEventDispatcher, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import NewTransactionModal from './NewTransactionModal.svelte';
   import EditTransactionModal from './EditTransactionModal.svelte';
   import TransferModal from './TransferModal.svelte';
@@ -23,6 +24,8 @@
     allTransactions?: any;
     totalTransactions?: number;
     flashIds?: any;
+    filterReconciled?: boolean | null;
+    onupdated?: (payload?: any) => void;
   }
 
   let {
@@ -31,10 +34,11 @@
     transactions = $bindable([]),
     allTransactions = $bindable([]),
     totalTransactions = 0,
-    flashIds = new Set()
+    flashIds = new Set(),
+    filterReconciled = $bindable(null),
+    onupdated
   }: Props = $props();
 
-  const dispatch = createEventDispatcher();
 
   const LIMIT = 100;
 
@@ -56,7 +60,6 @@
 
   // ── Search / filters ──────────────────────────────────────────
   let selectedCategory = '';
-  let searchQuery = $state('');  // unified: text or amount (>100, <-50…)
   let searchResults = $state([]);
   let searchTotal = $state(0); // matches on the server (the list itself holds at most 500)
   let isSearching = $state(false);
@@ -72,7 +75,6 @@
   let dateRangeStart = $state('');
   let dateRangeEnd = $state('');
   let filterCategory = $state('');
-  let filterReconciled = $state(null); // null | true | false
   let showAdvancedFilters = $state(false);  // Toggle panel visibility
 
   // A filter is active as soon as it holds a value
@@ -216,7 +218,7 @@
       transactions = transactions;
       allTransactions = allTransactions;
       searchResults = searchResults;
-      dispatch('updated');
+      onupdated?.();
     } catch (e) { console.error(e); }
   }
 
@@ -229,7 +231,7 @@
       allTransactions = allTransactions.filter(t => t.id !== deleteConfirmId);
       searchResults = searchResults.filter(t => t.id !== deleteConfirmId);
       await fetchTrashCount();
-      dispatch('updated');
+      onupdated?.();
     } catch (e) { console.error(e); }
     finally { isDeleting = false; showDeleteConfirm = false; deleteConfirmId = null; }
   }
@@ -262,7 +264,7 @@
     allTransactions = allTransactions.filter(t => !monthTransactions.includes(t.id));
     searchResults = searchResults.filter(t => !monthTransactions.includes(t.id));
     await fetchTrashCount();
-    dispatch('updated');
+    onupdated?.();
   }
 
   async function duplicateTransaction(tx) {
@@ -313,7 +315,7 @@
       searchResults = searchResults.filter(t => !deleted.has(t.id));
       selectedIds = new Set();
       await fetchTrashCount();
-      dispatch('updated');
+      onupdated?.();
     } catch (e) { console.error(e); }
   }
 
@@ -327,7 +329,7 @@
       transactions = transactions.map(t => catted.has(t.id) ? { ...t, category: bulkCatValue } : t);
       searchResults = searchResults.map(t => catted.has(t.id) ? { ...t, category: bulkCatValue } : t);
       selectedIds = new Set(); bulkCatValue = ''; showBulkCatPicker = false;
-      dispatch('updated');
+      onupdated?.();
     } catch (e) { console.error(e); }
   }
 
@@ -363,7 +365,7 @@
       // Refresh results so the edited transaction shows updated data
       await performSearch();
     }
-    dispatch('updated');
+    onupdated?.();
   }
 
   function clearFilters() {
@@ -379,7 +381,6 @@
   }
 
   function clearSearch() {
-    searchQuery = '';
     searchText = '';
     clearFilters();
     searchResults = [];
@@ -390,7 +391,7 @@
   $effect.pre(() => {
     const hasQuery = queryActive;
     // Every value that feeds the request is read here, so any change re-runs the search
-    excludeText; amountComparison; amountComparisonValue; amountRangeMin; amountRangeMax;
+    searchText; excludeText; amountComparison; amountComparisonValue; amountRangeMin; amountRangeMax;
     dateRangeStart; dateRangeEnd; filterCategory; filterReconciled;
     untrack(() => {
       clearTimeout(searchDebounce);
@@ -506,7 +507,6 @@
   let activeFilterCount = $derived(filterChips.length);
   // The count says how many operations match while a search or a filter is on, the account total otherwise
   let filtering = $derived(!!searchText.trim() || filterChips.length > 0);
-  let pendingCount = $derived(allTransactions.filter(t => !t.is_reconciled).length);
 </script>
 
 {#if showTrash}
@@ -514,7 +514,7 @@
     {account}
     locale={currentLocale}
     oncount={(n) => (trashCount = n)}
-    onupdated={() => dispatch('updated')}
+    onupdated={() => onupdated?.()}
     onclose={closeTrash}
   />
 {:else}
@@ -530,24 +530,20 @@
 
     <!-- Search bar + advanced filters toggle -->
     <div class="tx-search">
-      <div class="search-wrap">
-        <Icon name="search" />
-        <input type="text" bind:value={searchText} placeholder={$t('Rechercher')} aria-label={$t('Rechercher une transaction…')} />
-        {#if searchText || filterChips.length > 0}
-          <button class="btn-icon search-clear" onclick={clearSearch} title={$t('Effacer')} aria-label={$t('Effacer')}><Icon name="x" /></button>
-        {/if}
-      </div>
-
       <!-- Filters button with active count (excluding text filter) -->
-      <button class="btn btn-ghost" class:active={showAdvancedFilters} aria-expanded={showAdvancedFilters} onclick={() => (showAdvancedFilters = !showAdvancedFilters)}>
+      <button class={['btn btn-ghost', { active: showAdvancedFilters }]} aria-expanded={showAdvancedFilters} onclick={() => (showAdvancedFilters = !showAdvancedFilters)}>
         <Icon name="list-filter" />
         {$t('Filtres')}
         {#if activeFilterCount > 0}<span class="btn-count">{activeFilterCount}</span>{/if}
       </button>
-      <button class="btn pending-filter" class:active={filterReconciled === false} aria-pressed={filterReconciled === false} onclick={() => (filterReconciled = filterReconciled === false ? null : false)}>
-        {$t('À pointer')}
-        <span class="btn-count">{pendingCount}</span>
-      </button>
+      <!-- Collapsed to its icon until hovered, focused or filled. Last in the row, so that opening it moves no button. -->
+      <label class={['search-wrap tx-search-field', { filled: !!searchText }]} title={$t('Rechercher')}>
+        <Icon name="search" />
+        <input type="text" bind:value={searchText} placeholder={$t('Rechercher')} aria-label={$t('Rechercher une transaction…')} />
+        {#if searchText}
+          <button class="btn-icon search-clear" onclick={clearSearch} title={$t('Effacer')} aria-label={$t('Effacer')}><Icon name="x" /></button>
+        {/if}
+      </label>
     </div>
 
     <div class="tx-tools">
@@ -591,10 +587,10 @@
           {/if}
           <button class="btn btn-ghost btn-square" onclick={() => (showBulkCatPicker = false)} title={$t('Annuler')} aria-label={$t('Annuler')}><Icon name="x" /></button>
         {/if}
-        <button class="btn btn-danger-ghost" onclick={bulkDelete}>
+        <HoldButton class="btn-danger-ghost" onconfirm={bulkDelete}>
           <Icon name="trash" />
           {$t('Supprimer')}
-        </button>
+        </HoldButton>
         <button class="btn btn-ghost btn-square" onclick={clearSelection} title={$t('Fermer')} aria-label={$t('Fermer')}><Icon name="x" /></button>
       </div>
     </div>
@@ -657,20 +653,21 @@
 
 {#if showExportModal}
   <ExportModal {account}
-    activeCategory={selectedCategory}
-    activeSearch={searchQuery}
-    on:close={() => (showExportModal = false)} />
+    activeCategory={filterCategory}
+    activeSearch={searchText.trim()}
+    {excludeText}
+    onclose={() => (showExportModal = false)} />
 {/if}
 {#if showNewModal}
-  <NewTransactionModal {account} on:created={() => { showNewModal = false; dispatch('updated'); }} on:close={() => (showNewModal = false)} />
+  <NewTransactionModal {account} oncreated={() => { showNewModal = false; onupdated?.(); }} onclose={() => (showNewModal = false)} />
 {/if}
 {#if showTransferModal && accounts.length > 0}
-  <TransferModal {account} otherAccounts={accounts.filter(a => a.id !== account.id)} on:transferred={() => { showTransferModal = false; dispatch('updated'); }} on:close={() => (showTransferModal = false)} />
+  <TransferModal {account} otherAccounts={accounts.filter(a => a.id !== account.id)} ontransferred={() => { showTransferModal = false; onupdated?.(); }} onclose={() => (showTransferModal = false)} />
 {/if}
 {#if showEditModal && editingTransaction}
   <EditTransactionModal {account} transaction={editingTransaction} categories={localCategories}
-    on:updated={afterEdit}
-    on:close={() => (showEditModal = false)} />
+    onupdated={afterEdit}
+    onclose={() => (showEditModal = false)} />
 {/if}
 {#if showDeleteConfirm}
   <ConfirmModal
@@ -678,8 +675,8 @@
     message={$t('L\'opération sera déplacée dans la corbeille. Vous pourrez la restaurer depuis l\'icône corbeille en haut à droite.')}
     confirmText={$t('Supprimer')} confirmClass="btn-danger-ghost"
     isLoading={isDeleting}
-    on:confirm={deleteTransaction}
-    on:cancel={() => { showDeleteConfirm = false; deleteConfirmId = null; }}
+    onconfirm={deleteTransaction}
+    oncancel={() => { showDeleteConfirm = false; deleteConfirmId = null; }}
   />
 {/if}
 
@@ -698,12 +695,30 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    flex: 1;
+    flex: 1 1 380px;
     max-width: 440px;
     margin: 0 auto 0 12px;
   }
 
-  .search-wrap { min-width: 120px; }
+  .tx-search-field {
+    flex: 0 1 36px;
+    min-width: 36px;
+    gap: 0;
+    padding: 0 9px;
+    overflow: hidden;
+    cursor: pointer;
+    /* The delay on the way back avoids a flicker when the pointer barely leaves the field */
+    transition: flex-grow 220ms var(--ease) 150ms, gap 220ms var(--ease) 150ms, border-color 150ms var(--ease);
+  }
+  .tx-search-field input { min-width: 0; padding: 0; }
+  .tx-search-field:hover,
+  .tx-search-field:focus-within,
+  .tx-search-field.filled {
+    flex-grow: 1;
+    gap: 8px;
+    cursor: text;
+    transition-delay: 0s;
+  }
   .search-clear { margin-right: -8px; }
 
   .tx-tools,
@@ -776,20 +791,6 @@
   }
   .btn.active .btn-count { color: inherit; }
 
-  /* The "À pointer" filter wears the background of the pending rows (TransactionTable), over the same card */
-  .btn.pending-filter {
-    background: color-mix(in srgb, var(--pending-fill) var(--pending-mix), var(--card));
-    color: var(--pending);
-    border: 1px solid color-mix(in srgb, var(--pending-fill) 40%, transparent);
-  }
-  .btn.pending-filter:hover { background: color-mix(in srgb, var(--pending-fill) calc(var(--pending-mix) * 1.6), var(--card)); }
-  /* Filter on: same amber, stronger, with a full edge */
-  .btn.pending-filter.active {
-    background: color-mix(in srgb, var(--pending-fill) calc(var(--pending-mix) * 2), var(--card));
-    border-color: var(--pending-fill);
-  }
-  .pending-filter .btn-count { color: inherit; }
-
   /* Count of deleted operations, in the corner of the trash button (red as soon as it holds one) */
   .trash-badge {
     position: absolute;
@@ -826,6 +827,8 @@
 
   @media (max-width: 860px) {
     .tx-search { max-width: none; flex-basis: 100%; margin: 0; }
-    .search-wrap { flex-basis: 100%; }
+    /* Narrow screens: once in use, the field takes a line of its own */
+    .tx-search-field:focus-within,
+    .tx-search-field.filled { flex-basis: 100%; }
   }
 </style>

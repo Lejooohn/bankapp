@@ -17,7 +17,7 @@ function orderTables(tables: RestorableTable[]): RestorableTable[] {
 
 // Return err.message in dev, opaque message in production — mirrors index.ts's errMsg().
 export function errMsg(err: any): string {
-  return process.env.NODE_ENV === 'production' ? 'Erreur interne' : err.message;
+  return ['development', 'test'].includes(process.env.NODE_ENV ?? '') ? err.message : 'Erreur interne';
 }
 
 export async function checkAccountOwnership(client: PoolClient, accountId: string, userId: string): Promise<boolean> {

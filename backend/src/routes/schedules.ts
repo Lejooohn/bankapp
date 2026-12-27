@@ -5,7 +5,7 @@ import pool from '../db.js';
 import { broadcastTransactionsChanged } from './events.js';
 import { parseLocalDate, formatLocalDate, scheduleTxAmount, computeTriggerDate, nextOccurrenceDate, schedulePayments } from '@bankapp/shared';
 import { errMsg, checkAccountOwnership } from '../lib/shared.js';
-import { scheduleSchema, patchScheduleSchema } from '../lib/schemas.js';
+import { scheduleSchema, patchScheduleSchema, monthQuerySchema } from '../lib/schemas.js';
 import { generateNextMonthForAccount, monthAfterOccurrence } from '../services/schedule-generate.js';
 
 const router = express.Router();
@@ -262,8 +262,9 @@ router.post('/api/accounts/:id/schedules/generate-next-month', async (req, res) 
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    const targetMonth = req.query.month ? parseInt(req.query.month as string) : undefined;
-    const targetYear = req.query.year ? parseInt(req.query.year as string) : undefined;
+    const asked = monthQuerySchema.safeParse(req.query);
+    if (!asked.success) return res.status(400).json({ error: asked.error.flatten().fieldErrors });
+    const { month: targetMonth, year: targetYear } = asked.data;
     const updateSchedules = req.query.mode !== 'preview';
 
     const result = await generateNextMonthForAccount(req.params.id, req.user.id, {
@@ -328,8 +329,10 @@ router.get('/api/accounts/:id/schedules/simulate-month', async (req, res) => {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    const month = parseInt(req.query.month as string) || new Date().getMonth() + 1;
-    const year = parseInt(req.query.year as string) || new Date().getFullYear();
+    const asked = monthQuerySchema.safeParse(req.query);
+    if (!asked.success) return res.status(400).json({ error: asked.error.flatten().fieldErrors });
+    const month = asked.data.month ?? new Date().getMonth() + 1;
+    const year = asked.data.year ?? new Date().getFullYear();
 
     const monthStart = new Date(year, month - 1, 1);
     const monthEnd = new Date(year, month, 1);
@@ -415,6 +418,8 @@ router.post('/api/accounts/:id/schedules/:scheduleId/generate-single', async (re
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // Two generations for the same account run one after the other, or both would find nothing yet.
+      await client.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [req.params.id]);
 
       // Check if already exists
       const existingRes = await client.query(

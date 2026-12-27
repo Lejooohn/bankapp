@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { lang, t } from '../lib/i18n.ts';
   import { shake, reducedMotion } from '../lib/motion.ts';
   let { onUnlock, onLogout } = $props();
@@ -15,11 +16,9 @@
     loading = true;
     error = '';
     try {
-      const token = localStorage.getItem('bankapp_token');
       const res = await fetch('/api/auth/verify-password', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ username: username.trim(), password: password.trim() }),
@@ -48,8 +47,8 @@
   }
 </script>
 
-<div class="lock-overlay" class:leaving={unlocked}>
-  <div class="lock-card" use:shake={failures}>
+<div class={['lock-overlay', { leaving: unlocked }]}>
+  <div class="lock-card" {@attach fromAction(shake, () => failures)}>
     {#key unlocked}<div class="lock-icon">{unlocked ? '🔓' : '🔒'}</div>{/key}
     <h2>{$t('Session verrouillée')}</h2>
     <p class="sub">{$t('Inactivité détectée. Entrez vos identifiants pour reprendre.')}</p>

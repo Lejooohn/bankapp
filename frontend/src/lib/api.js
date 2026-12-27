@@ -3,18 +3,22 @@ import { t } from './i18n.ts';
 
 const API_BASE = '';
 
-export function getToken() {
-  return localStorage.getItem('bankapp_token') ?? '';
-}
+// The session lives in an HttpOnly cookie that scripts cannot read. What is kept here only says who is signed
+// in, to draw the screen: the server decides what that cookie may do.
+localStorage.removeItem('bankapp_token'); // left by earlier versions
 
-export function setToken(token) {
-  localStorage.setItem('bankapp_token', token);
-}
-
-export function clearToken() {
-  localStorage.removeItem('bankapp_token');
+export function clearSession() {
   localStorage.removeItem('bankapp_user');
 }
+
+export function isSignedIn() {
+  return getCurrentUser() !== null;
+}
+
+// 401 means "wrong password" on these, not "session over": the screen that asked keeps the message.
+const PASSWORD_CHECKS = ['/api/auth/login', '/api/auth/mfa', '/api/auth/verify-password', '/api/auth/change-password'];
+export const endsSession = (status, url) =>
+  status === 401 && !PASSWORD_CHECKS.some(path => new URL(url, location.origin).pathname.startsWith(path));
 
 export function setCurrentUser(user) {
   if (user) {
@@ -27,13 +31,6 @@ export function setCurrentUser(user) {
 export function getCurrentUser() {
   const user = localStorage.getItem('bankapp_user');
   return user ? JSON.parse(user) : null;
-}
-
-function authHeaders(extra = {}) {
-  const token = getToken();
-  return token
-    ? { Authorization: `Bearer ${token}`, ...extra }
-    : { ...extra };
 }
 
 // Format backend errors (handles Zod validation errors which are objects)
@@ -59,8 +56,8 @@ function formatError(error) {
 }
 
 async function handleResponse(res) {
-  if (res.status === 401) {
-    clearToken();
+  if (endsSession(res.status, res.url)) {
+    clearSession();
     window.dispatchEvent(new CustomEvent('bankapp:unauthorized'));
     throw new Error(get(t)('Non autorisé'));
   }
@@ -72,8 +69,7 @@ async function handleResponse(res) {
   return res;
 }
 
-// Subscribes to the server-sent events stream (/api/events) using fetch so the
-// Authorization header can be sent (native EventSource can't set custom headers).
+// Subscribes to the server-sent events stream (/api/events).
 // Auto-reconnects on disconnect/error. Returns an unsubscribe function.
 export function subscribeToEvents(onMessage) {
   const controller = new AbortController();
@@ -83,7 +79,6 @@ export function subscribeToEvents(onMessage) {
     while (!stopped) {
       try {
         const res = await fetch(`${API_BASE}/api/events`, {
-          headers: authHeaders(),
           signal: controller.signal,
         });
         if (!res.ok || !res.body) throw new Error('SSE connection failed');
@@ -135,35 +130,35 @@ export function subscribeToEvents(onMessage) {
 
 export const api = {
   get: (endpoint) =>
-    fetch(`${API_BASE}${endpoint}`, { headers: authHeaders() })
+    fetch(`${API_BASE}${endpoint}`)
       .then(handleResponse)
       .then(r => r.json()),
 
   post: (endpoint, body) =>
     fetch(`${API_BASE}${endpoint}`, {
       method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }).then(handleResponse).then(r => r.json()),
 
   patch: (endpoint, body) =>
     fetch(`${API_BASE}${endpoint}`, {
       method: 'PATCH',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }).then(handleResponse).then(r => r.json()),
 
   put: (endpoint, body) =>
     fetch(`${API_BASE}${endpoint}`, {
       method: 'PUT',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }).then(handleResponse).then(r => r.json()),
 
   delete: (endpoint, body) =>
     fetch(`${API_BASE}${endpoint}`, {
       method: 'DELETE',
-      headers: body !== undefined ? authHeaders({ 'Content-Type': 'application/json' }) : authHeaders(),
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     }).then(handleResponse),
 };
@@ -184,10 +179,8 @@ export async function login(username, password) {
   const body = await res.json();
   // Second factor on: no session yet. The caller asks for the code and calls verifyMfa().
   if (body.mfa_required) return { mfaRequired: true, mfaToken: body.mfa_token };
-  const { user, token } = body;
-  setToken(token);
-  setCurrentUser(user);
-  return { user, token };
+  setCurrentUser(body.user);
+  return { user: body.user };
 }
 
 // Second step after login (TOTP or recovery code). remember: keep this device trusted for 20 days.
@@ -201,17 +194,16 @@ export async function verifyMfa(mfaToken, code, remember) {
     const error = await res.json().catch(() => ({}));
     throw new Error(formatError(error.error));
   }
-  const { user, token } = await res.json();
-  setToken(token);
+  const { user } = await res.json();
   setCurrentUser(user);
-  return { user, token };
+  return { user };
 }
 
 // Second-factor settings (signed-in user). Each call throws with the server's message on failure.
 async function mfaRequest(path, method = 'GET', body = undefined) {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
-    headers: authHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
@@ -228,7 +220,7 @@ export function disableMfa(password, code) { return mfaRequest('/api/auth/mfa', 
 export async function createUser(username, password) {
   const res = await fetch(`${API_BASE}/api/auth/register`, {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
 
@@ -282,5 +274,5 @@ export async function logout() {
   } catch {
     // Ignore errors on logout
   }
-  clearToken();
+  clearSession();
 }

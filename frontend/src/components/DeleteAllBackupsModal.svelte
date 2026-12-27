@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
+  import HoldButton from './HoldButton.svelte';
   import { escape } from '../lib/escape.ts';
   import { self } from '../lib/events';
   import { api } from '../lib/api.js';
@@ -22,8 +24,7 @@
     if (!isDeleting) onclose();
   }
 
-  async function submit(e: Event) {
-    e.preventDefault();
+  async function deleteAll() {
     if (!confirmed || isDeleting) return;
     isDeleting = true;
     error = '';
@@ -38,17 +39,13 @@
     } finally {
       isDeleting = false;
     }
-  }
-
-  function focusOnMount(node: HTMLInputElement) {
-    node.focus();
-  }
-</script>
+  }</script>
 
 
-<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
+<div class="modal-overlay" onclick={self(close)} {@attach fromAction(escape, () => close)} role="presentation">
   <div class="modal-box delete-all" role="dialog" aria-modal="true" aria-labelledby="delete-all-title">
-  <form onsubmit={submit}>
+  <!-- Enter in the field does nothing: only holding the button deletes -->
+  <form onsubmit={(e) => e.preventDefault()}>
     <h2 class="modal-title" id="delete-all-title">{$t('Supprimer toutes les sauvegardes manuelles ?')}</h2>
     <p>
       {(filenames.length > 1
@@ -58,13 +55,13 @@
     </p>
     <p class="delete-all-warning">{$t('Cette action est définitive.')}</p>
     <label for="delete-all-confirm">{$t('Tapez {word} pour confirmer').replace('{word}', word)}</label>
-    <input id="delete-all-confirm" type="text" bind:value={input} autocomplete="off" spellcheck="false" disabled={isDeleting} use:focusOnMount />
+    <input id="delete-all-confirm" type="text" bind:value={input} autocomplete="off" spellcheck="false" disabled={isDeleting} {@attach (node: HTMLInputElement) => node.focus()} />
     {#if error}<p class="delete-all-warning" role="alert">{error}</p>{/if}
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" onclick={close} disabled={isDeleting}>{$t('Annuler')}</button>
-      <button type="submit" class="btn btn-danger-ghost" disabled={!confirmed || isDeleting}>
+      <HoldButton class="btn-danger-ghost" onconfirm={deleteAll} disabled={!confirmed || isDeleting}>
         {isDeleting ? $t('Suppression…') : $t('Tout supprimer')}
-      </button>
+      </HoldButton>
     </div>
   </form>
   </div>

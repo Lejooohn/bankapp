@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Backups and temporary dumps hold everyone's data: readable by their owner alone.
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$SCRIPT_DIR/../.env"
@@ -19,7 +21,7 @@ DB_CONTAINER="${POSTGRES_CONTAINER:-${CONTAINER_PREFIX}-db}"
 API_CONTAINER="${API_CONTAINER:-${CONTAINER_PREFIX}-api}"
 WEB_CONTAINER="${WEB_CONTAINER:-${CONTAINER_PREFIX}-web}"
 POSTGRES_CONTAINER="$DB_CONTAINER"
-TMP_SQL="/tmp/restore-$$-$(date +%s).sql"
+TMP_SQL="$(mktemp)"
 TMP_PRE_RESTORE="$BACKUP_DIR/pre-restore/dump-before-$(date +%Y%m%d-%H%M%S).sql.gz"
 
 # Cleanup on exit
@@ -120,6 +122,11 @@ if ! docker exec -i "$POSTGRES_CONTAINER" psql -U bankapp bankapp \
   echo "[$(date)] Backup de sécurité conservé : $TMP_PRE_RESTORE"
   docker start "$API_CONTAINER" "$WEB_CONTAINER" 2>/dev/null || true
   exit 1
+fi
+
+# The schema was recreated: give it back to the application role, when one is used.
+if [ -n "${APP_DB_USER:-}" ]; then
+  bash "$SCRIPT_DIR/create-app-role.sh"
 fi
 
 # --- Vérifier intégrité ---

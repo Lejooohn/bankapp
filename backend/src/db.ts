@@ -1,5 +1,5 @@
 import pg from 'pg';
-import bcrypt from 'bcryptjs';
+import { passwords } from './services/password.js';
 
 const { Pool, types } = pg;
 
@@ -11,6 +11,9 @@ types.setTypeParser(1082, (val: string) => val);
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  // A runaway query or an unreachable database must not hold requests for ever.
+  connectionTimeoutMillis: 10_000,
+  statement_timeout: 60_000,
 });
 
 // An idle client fails when PostgreSQL restarts. Without a listener, that error
@@ -24,6 +27,9 @@ pool.on('error', (err) => {
 export async function initDB() {
   const client = await pool.connect();
   try {
+    // Migrations may take longer than a request is allowed to, and two processes must not run them at once.
+    await client.query('SET statement_timeout = 0');
+    await client.query("SELECT pg_advisory_lock(hashtext('bankapp-migrations'))");
     await client.query(`
       CREATE TABLE IF NOT EXISTS users (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -396,7 +402,7 @@ export async function initDB() {
     const userCount = await client.query('SELECT COUNT(*) FROM users');
     if (userCount.rows[0].count === '0' && process.env.SEED_DEV_ADMIN === 'true' && process.env.NODE_ENV !== 'production') {
       // Dev-only default: password is "admin". NEVER use in production!
-      const defaultHash = await bcrypt.hash('admin', 10);
+      const defaultHash = await passwords.hash('admin');
       await client.query(
         'INSERT INTO users (username, password_hash, email) VALUES ($1, $2, $3)',
         ['admin', defaultHash, 'admin@localhost']
@@ -632,7 +638,8 @@ export async function initDB() {
 
     console.log('✓ Database initialized');
   } finally {
-    client.release();
+    // The connection is destroyed, not reused: that drops the lock and the settings even after a failure.
+    client.release(true);
   }
 }
 

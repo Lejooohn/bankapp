@@ -1,5 +1,5 @@
 import { writable, get } from 'svelte/store';
-import { getToken } from './api.js';
+import { isSignedIn } from './api.js';
 
 export type Theme = 'light' | 'dark';
 
@@ -56,8 +56,7 @@ themeSchedule.subscribe((s: ThemeSchedule) => {
 
 // Load theme prefs from backend if authenticated
 export async function loadThemePreferences() {
-  const token = getToken();
-  if (!token) {
+  if (!isSignedIn()) {
     isInitialized = true;
     return;
   }
@@ -66,7 +65,6 @@ export async function loadThemePreferences() {
     const res = await fetch('/api/auth/theme', {
       method: 'GET',
       headers: {
-        'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json'
       }
     });
@@ -89,8 +87,7 @@ export async function loadThemePreferences() {
 
 // Save theme prefs to backend
 export async function saveThemePreferences(t?: Theme, s?: ThemeSchedule) {
-  const token = getToken();
-  if (!token) return;
+  if (!isSignedIn()) return;
 
   const currentTheme = t || get(theme);
   const currentSchedule = s || get(themeSchedule);
@@ -99,7 +96,6 @@ export async function saveThemePreferences(t?: Theme, s?: ThemeSchedule) {
     await fetch('/api/auth/theme', {
       method: 'PATCH',
       headers: {
-        'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({

@@ -51,7 +51,7 @@ export function decryptBuffer(encrypted: Buffer): Buffer {
   const nonce = encrypted.subarray(0, NONCE_LENGTH);
   const tag = encrypted.subarray(encrypted.length - TAG_LENGTH);
   const ciphertext = encrypted.subarray(NONCE_LENGTH, encrypted.length - TAG_LENGTH);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', getKey(), nonce);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', getKey(), nonce, { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }

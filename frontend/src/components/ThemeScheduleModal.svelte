@@ -1,11 +1,11 @@
 <script>
+  let { onclose } = $props();
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { stopPropagation } from '../lib/events';
-  import { createEventDispatcher } from 'svelte';
   import { themeSchedule } from '../lib/theme.ts';
   import { lang, t } from '../lib/i18n.ts';
 
-  const dispatch = createEventDispatcher();
 
   function toggleEnabled() {
     themeSchedule.update((s) => ({ ...s, enabled: !s.enabled }));
@@ -24,11 +24,11 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={() => dispatch('close')} use:escape={() => dispatch('close')} role="presentation">
+<div class="modal-overlay" onclick={() => onclose?.()} {@attach fromAction(escape, () => () => onclose?.())} role="presentation">
   <div class="modal-card" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <div class="modal-header">
       <h2>{$t('Programmation du thème')}</h2>
-      <button class="close-btn" onclick={() => dispatch('close')} title={$t('Fermer')}>
+      <button class="close-btn" onclick={() => onclose?.()} title={$t('Fermer')}>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
           <path d="M5 5l10 10M15 5l-10 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
         </svg>
@@ -47,7 +47,7 @@
           : 'Check the hours during which dark mode should be active.'}
       </p>
 
-      <div class="hour-grid" class:disabled={!$themeSchedule.enabled}>
+      <div class={['hour-grid', { disabled: !$themeSchedule.enabled }]}>
         {#each $themeSchedule.darkHours as isDark, h}
           <button
             type="button"
@@ -68,7 +68,7 @@
     </div>
 
     <div class="modal-footer">
-      <button class="btn-confirm" onclick={() => dispatch('close')}>
+      <button class="btn-confirm" onclick={() => onclose?.()}>
         {$t('Fermer')}
       </button>
     </div>

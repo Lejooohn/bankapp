@@ -9,3 +9,8 @@
 *.dump
 *.sql.gz
 quickstart-backups/
+.ssh
+backups
+.private-values.json
+*.pem
+*.key

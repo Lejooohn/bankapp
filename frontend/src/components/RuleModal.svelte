@@ -1,23 +1,26 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
-  import { createEventDispatcher, onMount } from 'svelte';
+  import { onMount } from 'svelte';
 
   interface Props {
     account: any;
     editingRule?: any;
     categories?: any;
+    onclose?: (payload?: any) => void;
+    onupdated?: (payload?: any) => void;
+    oncreated?: (payload?: any) => void;
   }
 
-  let { account, editingRule = null, categories = [] }: Props = $props();
+  let { account, editingRule = null, categories = [], onclose, onupdated, oncreated }: Props = $props();
 
   let tiersTitle = $derived($t('Match sur le fournisseur/bénéficiaire'));
   let detailsTitle = $derived($t('Match sur les détails de la transaction'));
 
-  const dispatch = createEventDispatcher();
 
   let tiersPatterns = $state([]);
   let tiersInput = $state('');
@@ -150,7 +153,7 @@
       }
       close();
       toast(editingRule ? $t('Règle modifiée') : $t('Règle créée'));
-      dispatch(editingRule ? 'updated' : 'created');
+      (editingRule ? onupdated : oncreated)?.();
     } catch (e) {
       console.error(e);
       error = e.message || $t('Erreur de connexion');
@@ -161,11 +164,11 @@
 
   function close() {
     cancelEditPattern();
-    dispatch('close');
+    onclose?.();
   }
 </script>
 
-<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
+<div class="modal-overlay" onclick={self(close)} {@attach fromAction(escape, () => close)} role="presentation">
   <div class="modal-container" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <div class="modal-header">
       <h2>{editingRule ? $t('Modifier la règle') : $t('Nouvelle règle')}</h2>
@@ -185,7 +188,7 @@
         <div class="patterns-list">
           {#each tiersPatterns as p, i}
             {#if editingPatternIndex === i && editingType === 'tiers'}
-              <div class="pattern-edit" use:escape={cancelEditPattern}>
+              <div class="pattern-edit" {@attach fromAction(escape, () => cancelEditPattern)}>
                 <input
                   type="text"
                   bind:value={editingPatternValue}
@@ -233,7 +236,7 @@
         <div class="patterns-list">
           {#each detailsPatterns as p, i}
             {#if editingPatternIndex === i && editingType === 'details'}
-              <div class="pattern-edit" use:escape={cancelEditPattern}>
+              <div class="pattern-edit" {@attach fromAction(escape, () => cancelEditPattern)}>
                 <input
                   type="text"
                   bind:value={editingPatternValue}

@@ -3,8 +3,8 @@ import express from 'express';
 
 import pool from '../db.js';
 import { broadcastTransactionsChanged } from './events.js';
-import { errMsg, normalizeString, checkAccountOwnership, isSavingsAccount } from '../lib/shared.js';
-import { transactionListQuerySchema, transactionSchema, transferSchema, patchTransactionSchema, deleteRangeSchema, transactionIdsSchema, categorizeBulkSchema } from '../lib/schemas.js';
+import { errMsg, normalizeString, checkAccountOwnership, isSavingsAccount, textSearchCondition } from '../lib/shared.js';
+import { transactionListQuerySchema, transactionSchema, transferSchema, patchTransactionSchema, deleteRangeSchema, transactionIdsSchema, categorizeBulkSchema, searchQuerySchema } from '../lib/schemas.js';
 
 const router = express.Router();
 
@@ -12,8 +12,8 @@ const router = express.Router();
 
 router.get('/api/accounts/:id/transactions', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const limit = Math.min(parseInt(req.query.limit as string) || 100, 500);
-  const offset = parseInt(req.query.offset as string) || 0;
+  const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 100, 1), 500);
+  const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
   const query = transactionListQuerySchema.safeParse({ since: req.query.since });
   if (!query.success) return res.status(400).json({ error: query.error.flatten().fieldErrors });
   try {
@@ -40,9 +40,11 @@ router.get('/api/accounts/:id/transactions', async (req, res) => {
 
 router.get('/api/accounts/:id/transactions/search', async (req, res) => {
   if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-  const { q, mode, startDate, endDate, category, min, max, reconciled, amountOp, amountVal, excludeText } = req.query;
-  const limit = Math.min(parseInt(req.query.limit as string) || 100, 500);
-  const offset = parseInt(req.query.offset as string) || 0;
+  const search = searchQuerySchema.safeParse(req.query);
+  if (!search.success) return res.status(400).json({ error: search.error.flatten().fieldErrors });
+  const { q, mode, startDate, endDate, category, min, max, reconciled, amountOp, amountVal, excludeText } = search.data;
+  const limit = Math.min(Math.max(parseInt(search.data.limit ?? '') || 100, 1), 500);
+  const offset = Math.max(parseInt(search.data.offset ?? '') || 0, 0);
   try {
     if (!(await checkAccountOwnership(req.params.id, req.user.id))) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -54,9 +56,7 @@ router.get('/api/accounts/:id/transactions/search', async (req, res) => {
     if (mode === 'combined') {
       // Text filter
       if (q) {
-        const normalized = normalizeString(q as string);
-        params.push(normalized);
-        const textCondition = `(immutable_unaccent(LOWER(tiers)) LIKE '%' || $${params.length} || '%' OR immutable_unaccent(LOWER(COALESCE(details,''))) LIKE '%' || $${params.length} || '%' OR amount::text LIKE '%' || $${params.length} || '%')`;
+        const textCondition = textSearchCondition(params, q as string);
         if (excludeText === 'true') {
           whereClause += ` AND NOT ${textCondition}`;
         } else {
@@ -102,9 +102,7 @@ router.get('/api/accounts/:id/transactions/search', async (req, res) => {
         whereClause += ` AND date <= $${params.length}`;
       }
     } else if (mode === 'description' && q) {
-      const normalized = normalizeString(q as string);
-      params.push(normalized);
-      whereClause += ` AND (immutable_unaccent(LOWER(tiers)) LIKE '%' || $${params.length} || '%' OR immutable_unaccent(LOWER(COALESCE(details,''))) LIKE '%' || $${params.length} || '%' OR amount::text LIKE '%' || $${params.length} || '%')`;
+      whereClause += ` AND ${textSearchCondition(params, q as string)}`;
     } else if (mode === 'amount' && q) {
       const match = (q as string).trim().match(/^([><]=?|=)?(.+)$/);
       if (match) {

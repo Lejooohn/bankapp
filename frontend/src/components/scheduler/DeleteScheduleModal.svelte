@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HoldButton from '../HoldButton.svelte';
   import { t } from '../../lib/i18n.ts';
   import ScheduleModal from './ScheduleModal.svelte';
 
@@ -14,7 +15,7 @@
   </p>
   {#snippet footer()}
     <button class="btn btn-ghost" onclick={onclose}>{$t('Annuler')}</button>
-    <button class="btn btn-danger" onclick={onconfirm}>{$t('Supprimer')}</button>
+    <HoldButton class="btn-danger" onconfirm={onconfirm}>{$t('Supprimer')}</HoldButton>
   {/snippet}
 </ScheduleModal>
 
@@ -37,17 +38,6 @@
     margin-bottom: 0;
   }
 
-  .btn-danger {
-    background: #DC2626;
-    color: white;
-    border: none;
-  }
 
-  .btn-danger:hover {
-    background: #B91C1C;
-  }
 
-  .btn-danger:active {
-    background: #991B1B;
-  }
 </style>

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../../lib/escape.ts';
   import { self } from '../../lib/events';
-  import { api, getToken } from '../../lib/api.js';
+  import { api } from '../../lib/api.js';
   import { lang, t } from '../../lib/i18n.ts';
   import ConfirmModal from '../ConfirmModal.svelte';
   import DeleteAllBackupsModal from '../DeleteAllBackupsModal.svelte';
@@ -124,7 +125,7 @@
       ? `/api/backup/download/${name}?category=${backup.category}`
       : `/api/accounts/${account.id}/backup/safety-snapshot/download/${name}`;
     try {
-      const response = await fetch(url, { headers: { Authorization: `Bearer ${getToken()}` } });
+      const response = await fetch(url);
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(response.status === 401 ? $t('Session expirée. Veuillez vous reconnecter.') : body.error || String(response.status));
@@ -142,7 +143,7 @@
 </script>
 
 
-<div class="modal-overlay" onclick={self(onclose)} use:escape={() => { if (!childOpen) onclose(); }} role="presentation">
+<div class="modal-overlay" onclick={self(onclose)} {@attach fromAction(escape, () => () => { if (!childOpen) onclose(); })} role="presentation">
   <div class="modal-box backups" role="dialog" aria-modal="true" aria-labelledby="backups-title">
     <header>
       <div class="head-text">
@@ -222,8 +223,8 @@
     {account}
     backup={restoreTarget}
     undo={isAdmin && !restoreTarget.category}
-    on:close={() => (restoreTarget = null)}
-    on:restored={(e) => { onrestored(e.detail); onrefresh(); }}
+    onclose={() => (restoreTarget = null)}
+    onrestored={(result) => { onrestored(result); onrefresh(); }}
   />
 {/if}
 
@@ -232,7 +233,7 @@
 {/if}
 
 {#if deleteTarget}
-  <ConfirmModal title={$t('Supprimer cette sauvegarde ?')} isLoading={deleting} on:confirm={confirmDelete} on:cancel={() => (deleteTarget = null)}>
+  <ConfirmModal title={$t('Supprimer cette sauvegarde ?')} isLoading={deleting} onconfirm={confirmDelete} oncancel={() => (deleteTarget = null)}>
     <p class="confirm-text">{backupTitle(deleteTarget, locale, $t)}, {fmtSize(deleteTarget.sizeBytes, locale)}</p>
     <p class="confirm-text warning">{$t('Cette action est définitive.')}</p>
     {#if deleteError}<p class="confirm-text warning" role="alert">{deleteError}</p>{/if}

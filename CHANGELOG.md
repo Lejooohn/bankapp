@@ -5,8 +5,54 @@ and the version follows [SemVer](https://semver.org/) (see `docs/versioning.md`)
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-27
+
+A security release. Read this before upgrading from 1.5.0 or earlier.
+
+### Before upgrading
+
+- **Make a backup first** (`bash scripts/backup.sh`). Passwords and second-factor secrets are converted as people sign in, and earlier versions cannot read them: going back means restoring that backup.
+- **HTTPS is now required**, except on `localhost`. To keep opening the app over plain HTTP on a network you trust, set `COOKIE_SECURE=false` in `.env`.
+- **Everyone is signed out once.**
+- **The database container is recreated** (it moves to a network of its own). Its data volume is untouched.
+- **Scripts calling the API:** login no longer returns a token in the body; it sets the `bk_session` cookie, whose value can also be sent as `Authorization: Bearer`.
+- The API now refuses to start without a valid `ENCRYPTION_KEY` or with the example database password.
+
+### Dependencies
+
+- Frontend moved off the Svelte syntax deprecated by Svelte 5 (callback props, attachments, class objects, declaration tags), with no visible change; CI now refuses it.
+- Minor updates of 14 packages (among them Svelte, Vite, ApexCharts, pdfkit, TypeScript 7.1) and of the CI Node setup; `@types/bcryptjs` removed, `bcryptjs` ships its own types.
+
+### Security
+
+- The session is an `HttpOnly`, `Secure`, `SameSite=Strict` cookie instead of a token in `localStorage`, with a CSRF check. Everyone is signed out once, and HTTPS is required (see `docs/SECURITY.md`).
+- Passwords are hashed with Argon2id; older hashes are replaced at the next sign-in.
+- Second-factor secrets no longer use the backup key directly and are bound to their user.
+- Sessions lasted 9 or 10 hours instead of 8, and sign-in challenges over an hour instead of 5 minutes.
+- Signing out from the lock screen and changing the password now end the sessions on the server.
+- Inputs are bounded and checked (lengths, dates, amounts, search parameters); errors no longer reveal internal messages.
+- Exports, imports, backups and restores are limited per user. Two schedule generations cannot duplicate operations.
+- Containers have fewer rights, the database has its own network, and production refuses to start without its secrets.
+- Optional database role without superuser rights (`scripts/create-app-role.sh`). CI for tests, dependencies, secrets and images.
+- The web server's container log no longer records query strings.
+
+### Fixed
+
+- Renaming a category failed with a server error.
+- PDF export opened an "unauthorized" page.
+- A wrong password at the lock screen, in two-step settings or when changing it no longer signs you out.
+- Transaction search: an amount is found when typed as it is displayed, with a decimal comma (`28,18`), as well as with a point.
+- Deleting a user showed a piece of code instead of the question in French.
+- Export: the CSV and PDF files now follow the text search and the category filter in force (both were ignored), with the same matching as the list.
+- Transaction search: typing more characters now narrows the results (they stayed those of the first search).
+
 ### Changed
 
+- Delete buttons must be held down to confirm, including the deletion of selected transactions, which had no confirmation.
+- The account menu grows out of its three dots and opens upwards near the bottom of the list.
+- Dark mode and language are switches whose thumb stretches as it slides. The language one sits between "FR" and "EN".
+- The "Pending" filter button is gone: the "Pending" balance card now does the filtering, and shows the number of operations left.
+- The transaction search field is folded into its magnifier icon, and opens on hover or click. It now comes after the filter buttons.
 - The README is now in two languages (`README.md`, `README.fr.md`). Its usage guide follows the current interface: button names, backups, export, scheduler and projection.
 
 ## [1.5.0] - 2026-12-26

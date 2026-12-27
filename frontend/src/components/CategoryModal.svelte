@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self } from '../lib/events';
 
-  import { createEventDispatcher } from 'svelte';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
   import {
@@ -16,11 +16,13 @@
     account: any;
     editingCategory?: any;
     existingNames?: string[];
+    onupdated?: (payload?: any) => void;
+    oncreated?: (payload?: any) => void;
+    onclose?: (payload?: any) => void;
   }
 
-  let { account, editingCategory = null, existingNames = [] }: Props = $props();
+  let { account, editingCategory = null, existingNames = [], onupdated, oncreated, onclose }: Props = $props();
 
-  const dispatch = createEventDispatcher();
   let categoryName = $derived(editingCategory ? editingCategory : '');
   let loading = $state(false);
   let error = $state('');
@@ -59,13 +61,13 @@
         if (pickedIcon || renamed) rememberCategoryLook(finalName, { icon });
         close();
         toast($t('Catégorie modifiée'));
-        dispatch('updated');
+        onupdated?.();
       } else {
         await api.post(`/api/accounts/${account.id}/categories`, { name: categoryName.trim(), color, icon });
         rememberCategoryLook(categoryName.trim(), { color, icon });
         close();
         toast($t('Catégorie créée'));
-        dispatch('created');
+        oncreated?.();
       }
     } catch (e) {
       console.error(e);
@@ -76,7 +78,7 @@
   }
 
   function close() {
-    dispatch('close');
+    onclose?.();
   }
 
   function handleKeydown(e) {
@@ -84,7 +86,7 @@
   }
 </script>
 
-<div class="modal-backdrop" onclick={self(close)} use:escape={close} role="presentation">
+<div class="modal-backdrop" onclick={self(close)} {@attach fromAction(escape, () => close)} role="presentation">
   <div class="modal-box" role="dialog" aria-modal="true">
     <!-- Header -->
     <div class="modal-header">
@@ -117,8 +119,7 @@
           {#each CATEGORY_PALETTE as c (c)}
             <button
               type="button"
-              class="swatch"
-              class:on={color === c}
+              class={['swatch', { on: color === c }]}
               style="background: {c}"
               role="radio"
               aria-checked={color === c}
@@ -139,8 +140,7 @@
           {#each ICON_NAMES as n (n)}
             <button
               type="button"
-              class="icon-opt"
-              class:on={icon === n}
+              class={['icon-opt', { on: icon === n }]}
               style={icon === n ? `color: ${color}` : ''}
               role="radio"
               aria-checked={icon === n}

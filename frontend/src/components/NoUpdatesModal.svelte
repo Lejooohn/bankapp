@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { self, stopPropagation } from '../lib/events';
   import { onMount } from 'svelte';
@@ -29,7 +30,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(handleClose)} use:escape={handleClose} role="presentation">
+<div class="modal-overlay" onclick={self(handleClose)} {@attach fromAction(escape, () => handleClose)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <div class="modal-content">
       <div class="modal-icon">

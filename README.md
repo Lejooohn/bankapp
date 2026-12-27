@@ -9,7 +9,7 @@ A powerful personal finance management platform to organize, categorize, and ana
 
 [![CI](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml/badge.svg)](https://github.com/Lejooohn/bankapp/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/Lejooohn/bankapp)](https://github.com/Lejooohn/bankapp/releases/latest) [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
-**Latest version: 1.5.0** (2026-12-26). [What's new, and what to check before upgrading](CHANGELOG.md#150---2026-12-26)
+**Latest version: 1.6.0** (2026-12-27). [What's new, and what to check before upgrading](CHANGELOG.md#160---2026-12-27)
 
 ## 📸 Screenshots
 
@@ -17,7 +17,7 @@ The screenshots use a fictional demo account (names, amounts and dates are inven
 
 | Login | Transactions | Budgets | Statistics |
 |---|---|---|---|
-| ![Login](docs/screenshots/1.4.0/en-login.png) | ![Transactions](docs/screenshots/1.4.0/en-operations.png) | ![Budgets](docs/screenshots/1.4.0/en-budgets.png) | ![Statistics](docs/screenshots/1.4.0/en-statistics.png) |
+| ![Login](docs/screenshots/1.6.0/en-login.png) | ![Transactions](docs/screenshots/1.6.0/en-operations.png) | ![Budgets](docs/screenshots/1.6.0/en-budgets.png) | ![Statistics](docs/screenshots/1.6.0/en-statistics.png) |
 
 ---
 
@@ -398,7 +398,7 @@ Automated daily/weekly/monthly PostgreSQL backups run on the schedule configured
 
 ### Reconcile Transactions
 
-Tick a transaction to mark it as reconciled. This changes the **"Reconciled balance"**. The **"Pending"** button lists what is left to check.
+Tick a transaction to mark it as reconciled. This changes the **"Reconciled balance"**. Click the **"Pending"** card to list what is left to check, and click it again to show everything.
 
 ### Restore Deleted Transactions
 
@@ -565,12 +565,13 @@ This section describes the security posture as it is: what is implemented, and w
 audit (2026-11-16) and its open points are in `CHANGELOG.md` and `docs/api.md`.
 
 ### Authentication
-- Username and password. Passwords are hashed with **bcrypt** (cost 10) and never logged.
+- Username and password. Passwords are hashed with **Argon2id** (19 MiB, 2 passes) and never logged. Older bcrypt hashes are replaced at the next sign-in.
 - Password policy aligned with **PCI DSS v4.0 requirement 8.3.6**: at least 12 characters, with an uppercase letter, a lowercase letter and a digit.
-- **Optional second factor (TOTP, RFC 6238)**: the secret is encrypted with `ENCRYPTION_KEY`. Recovery codes and challenge and device tokens are stored as SHA-256 hashes. A code is accepted once (the step is recorded). A challenge allows five attempts and lasts five minutes.
+- **Optional second factor (TOTP, RFC 6238)**: the secret is encrypted with AES-256-GCM, bound to its user, under `TOTP_ENCRYPTION_KEY` or a key derived from `ENCRYPTION_KEY`. Recovery codes and challenge and device tokens are stored as SHA-256 hashes. A code is accepted once (the step is recorded). A challenge allows five attempts and lasts five minutes.
 - Trusted devices: an `HttpOnly`, `Secure`, `SameSite=Strict` cookie for 20 days. Changing the password, an admin password reset or an admin factor reset ends them.
 - Enrolling or disabling the factor, and changing the password, asks for the current password. Confirming the factor ends the user's other sessions.
-- Sessions are random 256-bit tokens (not JWTs). Only their SHA-256 hash is stored. They expire after 8 hours.
+- Sessions are random 256-bit tokens (not JWTs) in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie that scripts cannot read. Only their SHA-256 hash is stored. They expire after 8 hours; signing out and changing the password end them on the server.
+- A state-changing request authenticated by the cookie must carry the app's own header and must not be cross-site.
 - Rate limits are in memory and per process (details in `docs/api.md`). They are a brake on guessing, not a guarantee: they reset on restart.
 - **Trade-off, chosen deliberately:** there is no account-wide lockout. A lockout keyed on a counter lets anyone lock the owner out. Accounts **without** a second factor therefore have no account-wide cap on password guessing from many addresses. Enabling the second factor is the protection for an account.
 - The frontend locks after 15 minutes of inactivity and asks for the password to unlock.
@@ -593,17 +594,19 @@ audit (2026-11-16) and its open points are in `CHANGELOG.md` and `docs/api.md`.
 - The API sends `nosniff`, `X-Frame-Options: DENY`, a referrer policy and `Cross-Origin-Resource-Policy`. The web image sends a Content-Security-Policy that allows same-origin scripts only and no inline script.
 - `X-Forwarded-For` is taken from the proxy only when the connection comes from `TRUSTED_PROXY_CIDR`; the web container overwrites it with the connection address.
 - Error responses to clients never contain raw database messages (`errMsg()`).
+- The database is on a network of its own that the web container does not join. The API container is read-only with almost no Linux capabilities.
+- Operating notes (secrets, rotation, database role): [`docs/SECURITY.md`](docs/SECURITY.md).
 - The stack does not rely on IPv6.
 
 ### Known limitations (not yet implemented)
-- **Session token in the browser's `localStorage`.** Cross-site scripting could read it. The Content-Security-Policy and the absence of inline scripts reduce that risk. Moving the session to an `HttpOnly` cookie would remove it, and is a larger change to the sign-in flow.
+- **The lock screen is a screen lock.** The session stays valid behind it; sign out to end it.
 - **Guessing without a second factor** is not capped account-wide (see Authentication). Wrong guesses from many addresses are not slowed beyond the per-address limits.
 - **Rate limits are in memory.** A restart resets them.
 - **CSV import matches a scheduled operation up to 4 days apart, with the exact amount.** If the bank books it later or for another amount, both operations are kept.
 - **Second-factor email or hardware keys are not supported**; only TOTP and recovery codes.
 - **No TLS on the PostgreSQL connection.** Backend and database rely on the private Docker network.
 - **No column-level encryption in the database.** Only backups are encrypted at rest; live balances and transactions are plain in PostgreSQL.
-- **Second-factor device trust needs HTTPS.** Over plain HTTP the browser does not keep the `Secure` cookie, so the code is asked on every sign-in.
+- **HTTPS is required** (or `localhost`): the session and device cookies are `Secure`. `COOKIE_SECURE=false` allows plain HTTP for the session, at the cost of exposing it on that network.
 
 ### Other
 - **No Cloud Sync** – Data never leaves your infrastructure.

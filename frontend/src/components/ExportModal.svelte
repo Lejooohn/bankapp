@@ -1,19 +1,20 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { self } from '../lib/events';
 
-  import { createEventDispatcher } from 'svelte';
   import { lang, t } from '../lib/i18n.ts';
   import DateInput from './DateInput.svelte';
   interface Props {
     account: any;
     activeCategory?: string;
     activeSearch?: string;
+    excludeText?: boolean;
+    onclose?: (payload?: any) => void;
   }
 
-  let { account, activeCategory = '', activeSearch = '' }: Props = $props();
+  let { account, activeCategory = '', activeSearch = '', excludeText = false, onclose }: Props = $props();
 
-  const dispatch = createEventDispatcher();
 
   // Default: current month
   const today = new Date();
@@ -54,8 +55,9 @@
   function buildUrl(format) {
     const p = new URLSearchParams({ format, from: fromDate, to: toDate });
     if (activeCategory) p.set('category', activeCategory);
-    if (activeSearch && !activeSearch.startsWith('>') && !activeSearch.startsWith('<')) {
+    if (activeSearch) {
       p.set('search', activeSearch);
+      if (excludeText) p.set('excludeText', 'true');
     }
     return `/api/accounts/${account.id}/transactions/export?${p}`;
   }
@@ -83,11 +85,11 @@
     window.open(buildUrl('pdf'), '_blank');
   }
 
-  function close() { dispatch('close'); }
+  function close() { onclose?.(); }
 </script>
 
 <!-- Backdrop -->
-<div class="modal-backdrop" onclick={self(close)} use:escape={close} role="presentation">
+<div class="modal-backdrop" onclick={self(close)} {@attach fromAction(escape, () => close)} role="presentation">
   <div class="modal-box" role="dialog" aria-modal="true">
     <!-- Header -->
     <div class="modal-header">
@@ -122,7 +124,7 @@
               <span class="filter-chip">{$t('Catégorie')} : {activeCategory}</span>
             {/if}
             {#if activeSearch}
-              <span class="filter-chip">{$t('Recherche')} : {activeSearch}</span>
+              <span class="filter-chip">{excludeText ? $t('Sans') : $t('Recherche')} : {activeSearch}</span>
             {/if}
           </div>
         </div>

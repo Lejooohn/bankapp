@@ -76,7 +76,8 @@ describe('categories: colour', () => {
       expect((await call('/Loisirs', 'PATCH', { newName: 'Sorties' })(base)).status).toBe(200);
     });
     const insert = writes().find(c => c.sql.startsWith('INSERT INTO categories'))!;
-    expect(insert.sql).toContain('SELECT $1, $2, $3, color, icon FROM categories');
+    // PostgreSQL cannot infer these types across the UNION: without the casts every rename failed.
+    expect(insert.sql).toContain('SELECT $1::uuid, $2::uuid, $3::varchar, color, icon FROM categories');
     expect(insert.sql).toContain('WHERE NOT EXISTS');
   });
 });

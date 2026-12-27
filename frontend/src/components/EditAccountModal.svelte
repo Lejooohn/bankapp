@@ -1,14 +1,13 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { toast } from '../lib/toast.ts';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher } from 'svelte';
   import { t } from '../lib/i18n.ts';
   import { api } from '../lib/api.js';
 
-  let { account } = $props();
+  let { account, onupdated, onclose } = $props();
 
-  const dispatch = createEventDispatcher();
   let isLoading = $state(false);
   let formError = $state('');
 
@@ -35,7 +34,7 @@
       });
 
       toast($t('Compte modifié'));
-      dispatch('updated');
+      onupdated?.();
     } catch (e) {
       formError = e.message;
     } finally {
@@ -45,12 +44,12 @@
 
   function close() {
     if (window.getSelection().toString() === '') {
-      dispatch('close');
+      onclose?.();
     }
   }
 </script>
 
-<div class="modal-overlay" onclick={self(close)} use:escape={close} role="presentation">
+<div class="modal-overlay" onclick={self(close)} {@attach fromAction(escape, () => close)} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation">
     <h2 class="modal-title">{$t('Modifier le compte')}</h2>
 

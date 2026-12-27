@@ -1,15 +1,14 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { self, stopPropagation } from '../lib/events';
-  import { createEventDispatcher } from 'svelte';
   import { api } from '../lib/api.js';
   import { lang, t } from '../lib/i18n.ts';
   import { backupTitle, backupNote } from './backup/backup-format.ts';
 
   // undo: the copy was made before a restore, and puts back the data that restore replaced.
-  let { account, backup, undo = false } = $props();
+  let { account, backup, undo = false, onrestored, onclose } = $props();
 
-  const dispatch = createEventDispatcher();
 
   const TABLE_OPTIONS = [
     { key: 'transactions', label: 'Opérations' },
@@ -66,7 +65,7 @@
       resultMessage = result.results
         .map(r => `${$t(TABLE_OPTIONS.find(o => o.key === r.table)?.label ?? r.table)} : ${r.inserted}`)
         .join(', ');
-      dispatch('restored', result);
+      onrestored?.(result);
     } catch (err) {
       errorMessage = err.message || $t('Erreur lors de la restauration');
     } finally {
@@ -75,7 +74,7 @@
   }
 </script>
 
-<div class="modal-overlay" onclick={self(() => dispatch('close'))} use:escape={() => dispatch('close')} role="presentation">
+<div class="modal-overlay" onclick={self(() => onclose?.())} {@attach fromAction(escape, () => () => onclose?.())} role="presentation">
   <div class="modal-box" onclick={stopPropagation()} onkeydown={stopPropagation()} role="presentation" style="width:420px;">
     <h2 class="modal-title">{undo ? $t('Revenir avant cette restauration') : $t('Restaurer une sauvegarde')}</h2>
     <p style="font-size:12.5px; color:var(--text-3); margin-bottom:12px;">
@@ -85,7 +84,7 @@
     {#if resultMessage}
       <p style="font-size:13.5px; color:var(--text-1);">{$t('Restauration réussie')} — {resultMessage}</p>
       <div class="modal-footer">
-        <button class="btn btn-primary" onclick={() => dispatch('close')}>{$t('Fermer')}</button>
+        <button class="btn btn-primary" onclick={() => onclose?.()}>{$t('Fermer')}</button>
       </div>
     {:else}
       {#if !isSnapshot}
@@ -139,7 +138,7 @@
       {/if}
 
       <div class="modal-footer" style="margin-top:16px;">
-        <button class="btn btn-ghost" onclick={() => dispatch('close')} disabled={isSubmitting}>{$t('Annuler')}</button>
+        <button class="btn btn-ghost" onclick={() => onclose?.()} disabled={isSubmitting}>{$t('Annuler')}</button>
         <button class="btn btn-danger-ghost" onclick={submit} disabled={!canSubmit || isSubmitting}>
           {isSubmitting
             ? $t('Restauration en cours…')

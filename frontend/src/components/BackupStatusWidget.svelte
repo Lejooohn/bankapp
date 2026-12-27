@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount, createEventDispatcher, untrack } from 'svelte';
-  import { api, getToken, getCurrentUser } from '../lib/api.js';
+  import { onMount, untrack } from 'svelte';
+  import { api, isSignedIn, getCurrentUser } from '../lib/api.js';
   import { t } from '../lib/i18n.ts';
   import Icon from './Icon.svelte';
   import BackupsDialog from './backup/BackupsDialog.svelte';
@@ -9,9 +9,8 @@
   // Sidebar entry of the backups: their state, and the dialog that manages them.
   const isAdmin = getCurrentUser()?.role === 'admin';
 
-  let { account = null }: { account?: { id: string; name: string } | null } = $props();
+  let { account = null, onrestored }: { account?: { id: string; name: string } | null; onrestored?: (payload?: any) => void } = $props();
 
-  const dispatch = createEventDispatcher();
 
   let backupStatus = $state<BackupStatus | null>(null);
   let loading = $state(true);
@@ -25,13 +24,7 @@
   }
 
   onMount(async () => {
-    let retries = 0;
-    while (!getToken() && retries < 10) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      retries++;
-    }
-
-    if (!getToken()) {
+    if (!isSignedIn()) {
       error = true;
       loading = false;
       return;
@@ -78,7 +71,7 @@
 <button class="side-row" onclick={() => (modalOpen = true)} disabled={loading || error || !backupStatus}>
   <span class="side-row-icon"><Icon name="database" /></span>
   <span class="side-row-label">{$t('Sauvegarde')}</span>
-  <span class="side-row-meta" class:late>{detail}</span>
+  <span class={['side-row-meta', { late }]}>{detail}</span>
 </button>
 
 {#if modalOpen && backupStatus}
@@ -87,7 +80,7 @@
     {account}
     {isAdmin}
     onrefresh={fetchStatus}
-    onrestored={(result) => dispatch('restored', result)}
+    onrestored={(result) => onrestored?.(result)}
     onclose={() => (modalOpen = false)}
   />
 {/if}

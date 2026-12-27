@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
 import bcrypt from 'bcryptjs';
+import { passwords } from '../services/password.js';
 
 vi.mock('../db.js', async () => {
   const h = await import('../../test/harness.js');
@@ -179,8 +180,8 @@ describe('login rate limiting and timing', () => {
     expect(statuses[5]).toBe(429);
   });
 
-  it('runs a bcrypt comparison even when the username does not exist', async () => {
-    const spy = vi.spyOn(bcrypt, 'compare');
+  it('runs a password verification even when the username does not exist', async () => {
+    const spy = vi.spyOn(passwords, 'verify');
     try {
       await withServer(app, async (base) => {
         const res = await jsonRequest(base, '/api/auth/login', {
@@ -191,7 +192,7 @@ describe('login rate limiting and timing', () => {
         expect(res.status).toBe(401);
       });
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(String(spy.mock.calls[0][1])).toMatch(/^\$2[aby]\$10\$/);
+      expect(String(spy.mock.calls[0][1])).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
     } finally {
       spy.mockRestore();
     }
@@ -338,7 +339,7 @@ describe('registration is serialised (first account race)', () => {
 
 describe('registration refuses unauthorised callers before doing expensive work', () => {
   it('answers 401 without hashing a password, taking a connection or a lock', async () => {
-    const hash = vi.spyOn(bcrypt, 'hash');
+    const hash = vi.spyOn(passwords, 'hash');
     fakeDb.setHandler((sql) => {
       if (sql.includes('COUNT(*)')) return { rows: [{ count: 1 }] };
       if (sql.includes('FROM sessions')) return { rows: [] };
@@ -358,7 +359,7 @@ describe('registration refuses unauthorised callers before doing expensive work'
   });
 
   it('answers 403 to a signed-in non-admin the same way', async () => {
-    const hash = vi.spyOn(bcrypt, 'hash');
+    const hash = vi.spyOn(passwords, 'hash');
     fakeDb.setHandler((sql) => (sql.includes('COUNT(*)') ? { rows: [{ count: 1 }] } : undefined)); // default session: role user
     try {
       await withServer(app, async (base) => {

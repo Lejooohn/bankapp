@@ -28,6 +28,9 @@ log_format bankapp escape=json '{"time":"$time_iso8601","ip":"$remote_addr","use
   '"bytes":$body_bytes_sent,"duration":$request_time,"upstream":"$upstream_response_time",'
   '"host":"$host","referer":"$http_referer","agent":"$http_user_agent"}';
 
+# The container's own output (docker logs): the path alone here too, never the query string.
+log_format plain '$remote_addr - [$time_local] "$request_method $log_path" $status $body_bytes_sent "$http_user_agent"';
+
 # The container's own health check is not traffic.
 map $remote_addr $loggable {
   127.0.0.1 0;
@@ -62,7 +65,7 @@ server {
     js_content ban.limited;
   }
 
-  access_log /var/log/nginx/access.log combined;
+  access_log /var/log/nginx/access.log plain;
   access_log /var/log/bankapp/access.log bankapp if=$loggable;
   proxy_hide_header X-Bankapp-User;
 
@@ -76,6 +79,9 @@ server {
   # nginx reads the whole request body before the API can refuse it, authenticated or not, so the default
   # stays small. Only the CSV import (backend accepts 50 MB) gets a larger limit, in its own block below.
   client_max_body_size 1m;
+  # A client that trickles its request does not keep a connection open for ever.
+  client_header_timeout 15s;
+  client_body_timeout 30s;
 
   # Hashed build assets can be cached forever; index.html must always be revalidated.
   location /assets/ {
@@ -113,7 +119,7 @@ server {
     # Server-sent events (/api/events) must not be buffered.
     proxy_buffering off;
     proxy_cache off;
-    proxy_read_timeout 1h;
+    proxy_read_timeout 300s;
   }
 
   location / {

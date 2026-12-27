@@ -8,6 +8,8 @@ export function securityHeaders(): express.RequestHandler {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    // Ignored by browsers over plain HTTP; over HTTPS, no later visit may fall back to it.
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     // Account data and backups: never kept by a browser cache or a proxy.
     res.setHeader('Cache-Control', 'no-store');
     next();

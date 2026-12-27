@@ -13,7 +13,10 @@ import { purgeExpiredAuthRows } from './services/auth-cleanup.js';
 import { rotateAccessLog } from './services/access-log.js';
 import { retryUntilSuccess } from './services/retry.js';
 import { getParisDateParts, computeTriggerDate, formatLocalDate } from '@bankapp/shared';
-import { hashTokenForStorage, errMsg, tagAccessLogUser } from './lib/shared.js';
+import { errMsg, tagAccessLogUser } from './lib/shared.js';
+import { readSessionToken, userIdForToken, csrfGuard } from './lib/session.js';
+import { requestGuard, errorHandler } from './lib/request-guard.js';
+import { configProblems } from './lib/config-check.js';
 import { securityHeaders, parseTrustProxyHops } from './lib/security-headers.js';
 import { generateNextMonthForAccount, deactivateEndedSchedules } from './services/schedule-generate.js';
 import backupStatusRouter from './routes/backup-status.js';
@@ -49,6 +52,8 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
     callback(new Error('Not allowed by CORS'));
   },
+  methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Bankapp-Request'],
 }));
 
 // Without this, Express's default error handler would forward the "Not allowed by
@@ -64,6 +69,8 @@ app.use((err: Error, _req: express.Request, res: express.Response, next: express
 const jsonDefault = express.json({ limit: '1mb' });
 const IMPORT_PATH = /^\/api\/accounts\/[^/]+\/import$/;
 app.use((req, res, next) => (IMPORT_PATH.test(req.path) ? next() : jsonDefault(req, res, next)));
+app.use(requestGuard);
+app.use('/api', csrfGuard);
 
 // ── Auth middleware ───────────────────────────────────────────────────────────
 
@@ -80,14 +87,14 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
 // These routes check the session themselves, ahead of the auth middleware below: name their user for the access log.
 app.use(['/api/auth', '/api/backup/status'], async (req, res, next) => {
-  const header = req.headers.authorization;
-  if (header) {
+  const token = readSessionToken(req);
+  if (token) {
     try {
-      const { rows } = await pool.query(
-        'SELECT u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND (s.expires_at IS NULL OR s.expires_at > NOW())',
-        [hashTokenForStorage(header.replace('Bearer ', ''))]
-      );
-      tagAccessLogUser(res, rows[0]?.username);
+      const userId = await userIdForToken(token);
+      if (userId) {
+        const { rows } = await pool.query('SELECT username FROM users WHERE id = $1', [userId]);
+        tagAccessLogUser(res, rows[0]?.username);
+      }
     } catch (err) {
       console.error('[access-log] user lookup failed:', errMsg(err));
     }
@@ -107,25 +114,12 @@ app.use('/api', async (req, res, next) => {
   }
 
   // All other routes require authentication
-  const header = req.headers.authorization;
-  if (!header) {
-    return res.status(401).json({ error: 'Non autorisé' });
-  }
-
-  const token = header.replace('Bearer ', '');
-
-  // Session-based auth (multi-profile)
   try {
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
-
-    if (sessionResult.rows.length > 0) {
+    const userId = await userIdForToken(readSessionToken(req));
+    if (userId) {
       const userResult = await pool.query(
         'SELECT id, username, role FROM users WHERE id = $1',
-        [sessionResult.rows[0].user_id]
+        [userId]
       );
       if (userResult.rows.length > 0) {
         req.user = userResult.rows[0];
@@ -134,7 +128,7 @@ app.use('/api', async (req, res, next) => {
       }
     }
   } catch (err: any) {
-    console.error('Auth error:', err);
+    console.error('Auth error:', errMsg(err));
   }
 
   // No valid token found
@@ -168,6 +162,7 @@ app.use(exportRouter);
 
 app.use(statsRouter);
 app.use(projectionRouter);
+app.use(errorHandler);
 
 
 export { app };
@@ -265,6 +260,14 @@ if (process.env.NODE_ENV !== 'test') {
 // ── Boot ──────────────────────────────────────────────────────────────────────
 
 const PORT = Number(process.env.PORT) || 3000;
+
+if (process.env.NODE_ENV === 'production') {
+  const problems = configProblems(process.env);
+  if (problems.length > 0) {
+    console.error(`[boot] refusing to start: ${problems.join('; ')}`);
+    process.exit(1);
+  }
+}
 
 if (process.env.NODE_ENV !== 'test') {
   // Keep retrying: the database may still be starting, or be restarted later on.

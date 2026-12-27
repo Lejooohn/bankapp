@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from 'svelte/attachments';
   import { escape } from '../lib/escape.ts';
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n.ts';
@@ -20,7 +21,7 @@
   });
 </script>
 
-<div class="modal-overlay" onclick={(e) => e.target === e.currentTarget && onclose()} use:escape={onclose} role="presentation">
+<div class="modal-overlay" onclick={(e) => e.target === e.currentTarget && onclose()} {@attach fromAction(escape, () => onclose)} role="presentation">
   <div class="modal-box" role="dialog" aria-modal="true" style="width:460px;">
     <div class="modal-header">
       <span class="modal-title">{$t('À propos')}</span>

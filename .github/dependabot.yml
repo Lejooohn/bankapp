@@ -1,0 +1,14 @@
+# Proposes dependency and base image updates. Major versions are reviewed by hand.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ['/backend', '/frontend', '/shared']
+    schedule: { interval: weekly }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directories: ['/backend', '/frontend']
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule: { interval: weekly }

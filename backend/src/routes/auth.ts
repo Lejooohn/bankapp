@@ -2,23 +2,28 @@
 import express from 'express';
 
 import { z } from 'zod';
-import bcrypt from 'bcryptjs';
 import pool from '../db.js';
-import { checkRateLimit, isRateLimited, recordFailedAttempt, clearRateLimit, hashTokenForStorage, generateToken, errMsg, tagAccessLogUser, rateLimitClient, refundAttempt, rateLimitMap } from '../lib/shared.js';
-import { loginSchema, passwordSchema, registerSchema, themeScheduleSchema, mfaVerifySchema, mfaDisableSchema, mfaSetupSchema } from '../lib/schemas.js';
+import { checkRateLimit, isRateLimited, recordFailedAttempt, clearRateLimit, hashTokenForStorage, errMsg, tagAccessLogUser, rateLimitClient, refundAttempt, rateLimitMap } from '../lib/shared.js';
+import { loginSchema, registerSchema, themeScheduleSchema, mfaVerifySchema, mfaDisableSchema, mfaSetupSchema, verifyPasswordSchema, changePasswordSchema } from '../lib/schemas.js';
 import { generateSecret, verifyTotp, base32Encode, otpauthUri } from '../services/totp.js';
 import {
-  encryptSecret, decryptSecret, normalizeRecoveryCode, generateRecoveryCodes, randomToken, sha256Hex,
+  encryptSecret, decryptSecret, isCurrentSecretFormat, normalizeRecoveryCode, generateRecoveryCodes, randomToken, sha256Hex,
   readCookie, deviceCookieHeader, clearDeviceCookieHeader,
   DEVICE_COOKIE, MFA_CHALLENGE_TTL_MS, MFA_MAX_ATTEMPTS, TRUSTED_DEVICE_TTL_MS,
 } from '../services/mfa.js';
 import { lockRegistration, insertUser } from '../services/user-create.js';
+import { passwords } from '../services/password.js';
+import {
+  SESSION_COOKIE, createSession, deleteSession, readSessionToken, userIdForToken,
+  sessionCookieHeader, clearSessionCookieHeader,
+} from '../lib/session.js';
 
 const router = express.Router();
 
-// Hash compared when the username is unknown, so a failed login takes the same bcrypt
-// time whether or not the account exists (no username enumeration by timing).
-const DUMMY_PASSWORD_HASH = bcrypt.hashSync('bankapp-timing-dummy', 10);
+// Hash compared when the username is unknown, so a failed login does the same work whether or not the account
+// exists. Accounts not yet moved to Argon2id answer at bcrypt speed: the floor on failures hides the difference.
+const DUMMY_PASSWORD_HASH = passwords.hash('bankapp-timing-dummy');
+const FAILED_LOGIN_FLOOR_MS = 300;
 
 const LOGIN_WINDOW_MS = 30 * 60 * 1000;
 // Failed passwords allowed per (client IP, username) pair. The key includes the IP, so a
@@ -35,19 +40,14 @@ const MFA_USER_MAX_FAILURES = 10;
 // client, so a request that was allowed a moment ago cannot slip through a race.
 async function registrationRefusal(
   db: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> },
-  authorization: string | undefined
+  token: string | null
 ): Promise<{ status: number; error: string } | null> {
   const hasUsers = (await db.query('SELECT COUNT(*)::int AS count FROM users')).rows[0].count > 0;
   if (!hasUsers) return null;
-  if (!authorization) return { status: 401, error: 'Non autorisé' };
+  const userId = await userIdForToken(token, db);
+  if (!userId) return { status: 401, error: 'Non autorisé' };
 
-  const sessionResult = await db.query(
-    'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-    [hashTokenForStorage(authorization.replace('Bearer ', ''))]
-  );
-  if (sessionResult.rows.length === 0) return { status: 401, error: 'Non autorisé' };
-
-  const requesterResult = await db.query('SELECT role FROM users WHERE id = $1', [sessionResult.rows[0].user_id]);
+  const requesterResult = await db.query('SELECT role FROM users WHERE id = $1', [userId]);
   if (requesterResult.rows.length === 0 || requesterResult.rows[0].role !== 'admin') {
     return { status: 403, error: 'Seul un administrateur peut créer un compte' };
   }
@@ -61,22 +61,27 @@ router.post('/api/auth/register', async (req, res) => {
 
   // Cheap refusal first: an anonymous caller must not cost a bcrypt hash, a connection or the lock below.
   try {
-    const refusal = await registrationRefusal(pool, req.headers.authorization);
+    const refusal = await registrationRefusal(pool, readSessionToken(req));
     if (refusal) return res.status(refusal.status).json({ error: refusal.error });
   } catch (err: any) {
     return res.status(500).json({ error: errMsg(err) });
   }
 
   const { username, password, email } = parsed.data;
-  // Hashed before the lock is taken: bcrypt is slow and must not hold other registrations up.
-  const passwordHash = await bcrypt.hash(password, 10);
+  // Hashed before the lock is taken: hashing is slow and must not hold other registrations up.
+  let passwordHash: string;
+  try {
+    passwordHash = await passwords.hash(password);
+  } catch (err: any) {
+    return res.status(500).json({ error: errMsg(err) });
+  }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await lockRegistration(client);
 
-    const refusal = await registrationRefusal(client, req.headers.authorization);
+    const refusal = await registrationRefusal(client, readSessionToken(req));
     if (refusal) {
       await client.query('ROLLBACK');
       return res.status(refusal.status).json({ error: refusal.error });
@@ -89,15 +94,11 @@ router.post('/api/auth/register', async (req, res) => {
       return res.status(500).json({ error: 'Failed to create user' });
     }
 
-    const token = generateToken();
-    const tokenHash = hashTokenForStorage(token);
+    // Only the first account of an empty instance is signed in: an administrator creating someone else's
+    // account keeps their own session.
+    if (!readSessionToken(req)) res.setHeader('Set-Cookie', sessionCookieHeader(await createSession(user.id)));
 
-    await pool.query(
-      'INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
-      [user.id, tokenHash, new Date(Date.now() + 8 * 60 * 60 * 1000)] // 8 hours
-    );
-
-    res.json({ user, token });
+    res.json({ user });
   } catch (err: any) {
     await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') { // Unique constraint violation
@@ -117,34 +118,24 @@ function themeScheduleOrDefault(value: any) {
   return value || { enabled: false, darkHours: Array.from({ length: 24 }, (_, h) => h >= 20 || h < 7) };
 }
 
-async function createSession(userId: string): Promise<string> {
-  const token = generateToken();
-  await pool.query(
-    'INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
-    [userId, hashTokenForStorage(token), new Date(Date.now() + 8 * 60 * 60 * 1000)] // 8 hours
-  );
-  return token;
-}
-
-function sessionPayload(user: any, token: string) {
+function sessionPayload(user: any) {
   return {
     user: { id: user.id, username: user.username, email: user.email, role: user.role },
     theme: user.theme || 'light',
     themeSchedule: themeScheduleOrDefault(user.theme_schedule),
-    token,
   };
 }
 
-// The authenticated user for the /api/auth routes below (they sit before the global auth middleware).
-async function sessionUserId(req: express.Request): Promise<string | null> {
-  const header = req.headers.authorization;
-  if (!header) return null;
-  const result = await pool.query(
-    'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-    [hashTokenForStorage(header.replace('Bearer ', ''))]
-  );
-  return result.rows[0]?.user_id ?? null;
+// A new session for a user who just proved who they are. The session this browser held before is ended:
+// signing in always changes the token.
+async function startSession(req: express.Request, res: express.Response, userId: string, cookies: string[] = []) {
+  const previous = readCookie(req.headers.cookie, SESSION_COOKIE);
+  if (previous) await deleteSession(previous);
+  res.setHeader('Set-Cookie', [sessionCookieHeader(await createSession(userId)), ...cookies]);
 }
+
+// The authenticated user for the /api/auth routes below (they sit before the global auth middleware).
+const sessionUserId = (req: express.Request) => userIdForToken(readSessionToken(req));
 
 // One budget for every password check that a signed-in user makes (verify-password, change-password,
 // second-factor enrolment and disabling), so one session cannot split guesses across endpoints.
@@ -155,7 +146,7 @@ const PASSWORD_CHECKS_PER_WINDOW = 5;
 async function passwordOk(userId: string, password: string): Promise<boolean | 'limited'> {
   if (!checkRateLimit(passwordCheckKey(userId), PASSWORD_CHECKS_PER_WINDOW, LOGIN_WINDOW_MS)) return 'limited';
   const hash = (await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId])).rows[0]?.password_hash;
-  return !!hash && (await bcrypt.compare(password, hash));
+  return !!hash && (await passwords.verify(password, hash));
 }
 
 async function totpEnabled(userId: string): Promise<boolean> {
@@ -182,8 +173,13 @@ async function checkSecondFactor(userId: string, rawCode: string): Promise<boole
     )).rows[0];
     if (!row) return false;
     const lastStep = row.last_step === null ? null : Number(row.last_step);
-    const step = verifyTotp(decryptSecret(row.secret_enc), code, Date.now(), lastStep);
+    const secret = decryptSecret(row.secret_enc, userId);
+    const step = verifyTotp(secret, code, Date.now(), lastStep);
     if (step === null) return false;
+    // A secret written by an earlier version moves to the dedicated key once the factor has worked.
+    if (!isCurrentSecretFormat(row.secret_enc)) {
+      await pool.query('UPDATE user_totp SET secret_enc = $2 WHERE user_id = $1', [userId, encryptSecret(secret, userId)]);
+    }
     // Conditional update: two concurrent requests with the same code cannot both succeed.
     const used = await pool.query(
       'UPDATE user_totp SET last_step = $2 WHERE user_id = $1 AND (last_step IS NULL OR last_step < $2) RETURNING 1',
@@ -211,6 +207,7 @@ router.post('/api/auth/login', async (req, res) => {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
   const ipReservation = rateLimitMap.get(ipKey);
+  const started = Date.now();
 
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -233,13 +230,19 @@ router.post('/api/auth/login', async (req, res) => {
     // Only an existing name is logged: an unknown one is sometimes a password typed in the wrong field.
     tagAccessLogUser(res, user?.username);
     // Always compared, so the response time does not reveal whether the username exists.
-    const passwordMatch = await bcrypt.compare(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
+    const passwordMatch = await passwords.verify(password, user ? user.password_hash : await DUMMY_PASSWORD_HASH);
 
     if (!user || !passwordMatch) {
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, FAILED_LOGIN_FLOOR_MS - (Date.now() - started))));
       return res.status(401).json({ error: 'Username or password incorrect' });
     }
     clearRateLimit(pairKey);
     refundAttempt(ipKey, ipReservation);
+
+    if (passwords.needsRehash(user.password_hash)) {
+      await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3',
+        [await passwords.hash(password), user.id, user.password_hash]);
+    }
 
     if (await totpEnabled(user.id) && !(await hasTrustedDevice(user.id, req.headers.cookie))) {
       const challenge = randomToken();
@@ -247,13 +250,14 @@ router.post('/api/auth/login', async (req, res) => {
       // stockpiled to multiply the guesses allowed.
       await pool.query('DELETE FROM mfa_challenges WHERE user_id = $1', [user.id]);
       await pool.query(
-        'INSERT INTO mfa_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
-        [sha256Hex(challenge), user.id, new Date(Date.now() + MFA_CHALLENGE_TTL_MS)]
+        'INSERT INTO mfa_challenges (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + make_interval(secs => $3))',
+        [sha256Hex(challenge), user.id, MFA_CHALLENGE_TTL_MS / 1000]
       );
       return res.json({ mfa_required: true, mfa_token: challenge });
     }
 
-    res.json(sessionPayload(user, await createSession(user.id)));
+    await startSession(req, res, user.id);
+    res.json(sessionPayload(user));
   } catch (err: any) {
     res.status(500).json({ error: errMsg(err) });
   }
@@ -303,18 +307,17 @@ router.post('/api/auth/mfa/verify', async (req, res) => {
 
     const user = (await pool.query(`SELECT ${USER_PUBLIC_COLUMNS} FROM users WHERE id = $1`, [challenge.user_id])).rows[0];
     tagAccessLogUser(res, user.username);
-    const token = await createSession(challenge.user_id);
-    const payload = sessionPayload(user, token);
-
+    const cookies: string[] = [];
     if (remember) {
       const device = randomToken();
       await pool.query(
-        'INSERT INTO trusted_devices (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
-        [sha256Hex(device), challenge.user_id, new Date(Date.now() + TRUSTED_DEVICE_TTL_MS)]
+        'INSERT INTO trusted_devices (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + make_interval(secs => $3))',
+        [sha256Hex(device), challenge.user_id, TRUSTED_DEVICE_TTL_MS / 1000]
       );
-      res.setHeader('Set-Cookie', deviceCookieHeader(device, Math.floor(TRUSTED_DEVICE_TTL_MS / 1000)));
+      cookies.push(deviceCookieHeader(device, Math.floor(TRUSTED_DEVICE_TTL_MS / 1000)));
     }
-    res.json(payload);
+    await startSession(req, res, challenge.user_id, cookies);
+    res.json(sessionPayload(user));
   } catch (err: any) {
     res.status(500).json({ error: errMsg(err) });
   }
@@ -341,10 +344,10 @@ router.post('/api/auth/mfa/enroll', async (req, res) => {
   if (!userId) return res.status(401).json({ error: 'Non autorisé' });
   const parsed = mfaSetupSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
-  const ok = await passwordOk(userId, parsed.data.password);
-  if (ok === 'limited') return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
-  if (!ok) return res.status(401).json({ error: 'Mot de passe incorrect' });
   try {
+    const ok = await passwordOk(userId, parsed.data.password);
+    if (ok === 'limited') return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
+    if (!ok) return res.status(401).json({ error: 'Mot de passe incorrect' });
     const username = (await pool.query('SELECT username FROM users WHERE id = $1', [userId])).rows[0]?.username;
     if (!username) return res.status(404).json({ error: 'Utilisateur introuvable' });
     const secret = generateSecret();
@@ -354,7 +357,7 @@ router.post('/api/auth/mfa/enroll', async (req, res) => {
        ON CONFLICT (user_id) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, last_step = NULL
        WHERE user_totp.enabled = FALSE
        RETURNING 1`,
-      [userId, encryptSecret(secret)]
+      [userId, encryptSecret(secret, userId)]
     );
     if (r.rows.length === 0) return res.status(409).json({ error: 'Le second facteur est déjà activé' });
     res.json({ secret: base32Encode(secret), otpauth: otpauthUri(secret, username) });
@@ -370,16 +373,16 @@ router.post('/api/auth/mfa/confirm', async (req, res) => {
   if (!userId) return res.status(401).json({ error: 'Non autorisé' });
   const parsed = mfaSetupSchema.safeParse(req.body);
   if (!parsed.success || !parsed.data.code) return res.status(400).json({ error: 'Mot de passe et code requis' });
-  const ok = await passwordOk(userId, parsed.data.password);
-  if (ok === 'limited') return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
-  if (!ok) return res.status(401).json({ error: 'Mot de passe incorrect' });
   try {
+    const ok = await passwordOk(userId, parsed.data.password);
+    if (ok === 'limited') return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
+    if (!ok) return res.status(401).json({ error: 'Mot de passe incorrect' });
     const pending = (await pool.query(
       'SELECT secret_enc FROM user_totp WHERE user_id = $1 AND enabled = FALSE', [userId]
     )).rows[0];
     if (!pending) return res.status(404).json({ error: 'Aucune activation en cours' });
 
-    const step = verifyTotp(decryptSecret(pending.secret_enc), parsed.data.code.trim(), Date.now(), null);
+    const step = verifyTotp(decryptSecret(pending.secret_enc, userId), parsed.data.code.trim(), Date.now(), null);
     if (step === null) return res.status(401).json({ error: 'Code incorrect' });
 
     const enabled = await pool.query(
@@ -390,7 +393,7 @@ router.post('/api/auth/mfa/confirm', async (req, res) => {
     // Sessions opened before the factor existed end now; the current one stays.
     await pool.query(
       'DELETE FROM sessions WHERE user_id = $1 AND token_hash != $2',
-      [userId, hashTokenForStorage(req.headers.authorization!.replace('Bearer ', ''))]
+      [userId, hashTokenForStorage(readSessionToken(req)!)]
     );
 
     const codes = generateRecoveryCodes();
@@ -416,7 +419,7 @@ router.delete('/api/auth/mfa', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
   try {
     const hash = (await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId])).rows[0]?.password_hash;
-    if (!hash || !(await bcrypt.compare(parsed.data.password, hash))) {
+    if (!hash || !(await passwords.verify(parsed.data.password, hash))) {
       return res.status(401).json({ error: 'Mot de passe incorrect' });
     }
     if (!(await totpEnabled(userId)) || !(await checkSecondFactor(userId, parsed.data.code))) {
@@ -434,13 +437,11 @@ router.delete('/api/auth/mfa', async (req, res) => {
 
 // POST /api/auth/logout - Logout (invalidate session)
 router.post('/api/auth/logout', async (req, res) => {
-  const header = req.headers.authorization;
-  if (!header) return res.json({ message: 'Logged out' });
-
-  const token = header.replace('Bearer ', '');
+  res.setHeader('Set-Cookie', clearSessionCookieHeader());
+  const token = readSessionToken(req);
+  if (!token) return res.json({ message: 'Logged out' });
   try {
-    const tokenHash = hashTokenForStorage(token);
-    await pool.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
+    await deleteSession(token);
     res.json({ message: 'Logged out' });
   } catch (err: any) {
     res.status(500).json({ error: errMsg(err) });
@@ -454,40 +455,30 @@ router.post('/api/auth/verify-password', async (req, res) => {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
 
-  const header = req.headers.authorization;
-  if (!header) return res.status(401).json({ error: 'No token' });
+  const token = readSessionToken(req);
+  if (!token) return res.status(401).json({ error: 'No token' });
 
-  const token = header.replace('Bearer ', '');
-  const parsed = z.object({ username: z.string().min(1), password: z.string().min(1) }).safeParse(req.body);
+  const parsed = verifyPasswordSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: 'Missing username or password' });
 
   try {
-    // Get user from current session token
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
+    const userId = await userIdForToken(token);
+    if (!userId) return res.status(401).json({ error: 'Session expired' });
 
-    if (sessionResult.rows.length === 0) {
-      return res.status(401).json({ error: 'Session expired' });
-    }
-
-    if (!checkRateLimit(passwordCheckKey(sessionResult.rows[0].user_id), PASSWORD_CHECKS_PER_WINDOW, LOGIN_WINDOW_MS)) {
+    if (!checkRateLimit(passwordCheckKey(userId), PASSWORD_CHECKS_PER_WINDOW, LOGIN_WINDOW_MS)) {
       return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
     }
     // Verify username and password matches user's stored credentials
     const userResult = await pool.query(
       'SELECT id, password_hash FROM users WHERE id = $1 AND username = $2',
-      [sessionResult.rows[0].user_id, parsed.data.username]
+      [userId, parsed.data.username]
     );
 
     if (userResult.rows.length === 0) {
       return res.status(401).json({ error: 'Incorrect credentials' });
     }
 
-    const passwordMatch = await bcrypt.compare(parsed.data.password, userResult.rows[0].password_hash);
-    if (passwordMatch) {
+    if (await passwords.verify(parsed.data.password, userResult.rows[0].password_hash)) {
       res.json({ success: true, message: 'Password verified' });
     } else {
       res.status(401).json({ error: 'Incorrect credentials' });
@@ -504,29 +495,15 @@ router.post('/api/auth/change-password', async (req, res) => {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
   }
 
-  const header = req.headers.authorization;
-  if (!header) return res.status(401).json({ error: 'Not authenticated' });
+  const token = readSessionToken(req);
+  if (!token) return res.status(401).json({ error: 'Not authenticated' });
 
-  const token = header.replace('Bearer ', '');
-  const parsed = z.object({
-    current_password: z.string().min(1),
-    new_password: passwordSchema,
-  }).safeParse(req.body);
+  const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
 
   try {
-    // Get user from current session token
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
-
-    if (sessionResult.rows.length === 0) {
-      return res.status(401).json({ error: 'Session expired' });
-    }
-
-    const userId = sessionResult.rows[0].user_id;
+    const userId = await userIdForToken(token);
+    if (!userId) return res.status(401).json({ error: 'Session expired' });
     if (!checkRateLimit(passwordCheckKey(userId), PASSWORD_CHECKS_PER_WINDOW, LOGIN_WINDOW_MS)) {
       return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans 30 minutes.' });
     }
@@ -542,26 +519,22 @@ router.post('/api/auth/change-password', async (req, res) => {
     }
 
     // Verify current password
-    const isValid = await bcrypt.compare(parsed.data.current_password, userResult.rows[0].password_hash);
-    if (!isValid) {
+    if (!(await passwords.verify(parsed.data.current_password, userResult.rows[0].password_hash))) {
       return res.status(401).json({ error: 'Current password is incorrect' });
     }
 
     // Hash and store new password
-    const newHash = await bcrypt.hash(parsed.data.new_password, 10);
     await pool.query(
       'UPDATE users SET password_hash = $1 WHERE id = $2',
-      [newHash, userId]
+      [await passwords.hash(parsed.data.new_password), userId]
     );
 
-    // Invalidate all sessions for this user except the current one
-    await pool.query(
-      'DELETE FROM sessions WHERE user_id = $1 AND token_hash != $2',
-      [userId, tokenHash]
-    );
+    // Every session ends, this one included: the browser that changed the password gets a new one.
+    await pool.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
     // A new password also ends every trusted device and any pending second-factor challenge.
     await pool.query('DELETE FROM trusted_devices WHERE user_id = $1', [userId]);
     await pool.query('DELETE FROM mfa_challenges WHERE user_id = $1', [userId]);
+    res.setHeader('Set-Cookie', sessionCookieHeader(await createSession(userId)));
 
     res.json({ success: true, message: 'Password changed successfully' });
   } catch (err: any) {
@@ -571,22 +544,12 @@ router.post('/api/auth/change-password', async (req, res) => {
 
 // GET /api/auth/theme - Get user theme preferences
 router.get('/api/auth/theme', async (req, res) => {
-  const header = req.headers.authorization;
-  if (!header) return res.status(401).json({ error: 'No token' });
+  const token = readSessionToken(req);
+  if (!token) return res.status(401).json({ error: 'No token' });
 
-  const token = header.replace('Bearer ', '');
   try {
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
-
-    if (sessionResult.rows.length === 0) {
-      return res.status(401).json({ error: 'Session expired' });
-    }
-
-    const userId = sessionResult.rows[0].user_id;
+    const userId = await userIdForToken(token);
+    if (!userId) return res.status(401).json({ error: 'Session expired' });
     const userResult = await pool.query(
       'SELECT theme, theme_schedule FROM users WHERE id = $1',
       [userId]
@@ -608,8 +571,8 @@ router.get('/api/auth/theme', async (req, res) => {
 
 // PATCH /api/auth/theme - Update user theme preferences
 router.patch('/api/auth/theme', async (req, res) => {
-  const header = req.headers.authorization;
-  if (!header) return res.status(401).json({ error: 'No token' });
+  const token = readSessionToken(req);
+  if (!token) return res.status(401).json({ error: 'No token' });
 
   const themeSchema = z.object({
     theme: z.enum(['light', 'dark']).optional(),
@@ -619,19 +582,9 @@ router.patch('/api/auth/theme', async (req, res) => {
   const parsed = themeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
 
-  const token = header.replace('Bearer ', '');
   try {
-    const tokenHash = hashTokenForStorage(token);
-    const sessionResult = await pool.query(
-      'SELECT user_id FROM sessions WHERE token_hash = $1 AND (expires_at IS NULL OR expires_at > NOW())',
-      [tokenHash]
-    );
-
-    if (sessionResult.rows.length === 0) {
-      return res.status(401).json({ error: 'Session expired' });
-    }
-
-    const userId = sessionResult.rows[0].user_id;
+    const userId = await userIdForToken(token);
+    if (!userId) return res.status(401).json({ error: 'Session expired' });
     const { theme, themeSchedule } = parsed.data;
 
     let updateQuery = 'UPDATE users SET';
